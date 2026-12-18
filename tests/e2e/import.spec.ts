@@ -1,0 +1,243 @@
+import { test, expect, type Page } from "@playwright/test";
+import { readFileSync, existsSync } from "node:fs";
+import type { Dataset } from "../../lib/schema";
+
+const local = "private-output/voca3000.json";
+test.skip(!existsSync(local), "로컬 PDF 변환 후 실행");
+test.use({
+  viewport: { width: 360, height: 740 },
+  isMobile: true,
+  hasTouch: true,
+});
+const button = (page: Page, name: string) =>
+  page.getByRole("button", { name, exact: true });
+const nav = (page: Page, name: string) =>
+  page.getByRole("link", { name, exact: true }).click();
+const input = (page: Page) => page.locator('input[type="file"]');
+async function noOverflow(page: Page) {
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - innerWidth,
+    ),
+  ).toBeLessThanOrEqual(0);
+}
+async function start(page: Page) {
+  await page.goto("/");
+  await input(page).setInputFiles(local);
+  await expect(page.locator(".big")).toContainText("/ 20개");
+}
+test("private import, real cards, reimport, invalid import, backup and recovery", async ({
+  page,
+  browserName,
+}) => {
+  const requests: string[] = [];
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("request", (r) => {
+    const u = new URL(r.url());
+    if (
+      r.method() !== "GET" ||
+      r.postData() ||
+      u.hostname !== "127.0.0.1" ||
+      (!u.pathname.startsWith("/_next/") &&
+        ![
+          "/",
+          "/study",
+          "/review",
+          "/words",
+          "/settings",
+          "/api/account",
+          "/icon.svg",
+          "/favicon.ico",
+        ].includes(u.pathname)) ||
+      [...u.searchParams.keys()].some((k) => k !== "_rsc" && k !== "icon")
+    )
+      requests.push(r.method() + " " + u.pathname);
+  });
+  const data: Dataset = JSON.parse(readFileSync(local, "utf8"));
+  const word = data.words[0];
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "speechSynthesis", {
+      value: {
+        getVoices: () => [
+          { lang: "en-GB", localService: true },
+          { lang: "en-US", localService: true },
+        ],
+        cancel: () => {},
+        speak: (u: { lang: string; rate: number }) => {
+          document.body.dataset.spoken = u.lang + " " + u.rate;
+        },
+      },
+    });
+    Object.defineProperty(window, "SpeechSynthesisUtterance", {
+      value: class {},
+    });
+  });
+  await start(page);
+  await button(page, "오늘 학습 시작").tap();
+  await expect(page.locator(".word")).toHaveText(word.word);
+  await button(page, "영어 발음 듣기").tap();
+  await expect(page.locator("body")).toHaveAttribute("data-spoken", "en-US 1");
+  await expect(page.locator(".answer")).toHaveCount(0);
+  await button(page, "즐겨찾기 추가").tap();
+  await expect(button(page, "즐겨찾기 해제")).toBeVisible();
+  await button(page, "뜻 보기").tap();
+  await expect(page.locator(".example")).toContainText(word.exampleEn!);
+  await page.getByText("자세히 보기").tap();
+  await expect(page.locator(".more")).toContainText(word.senses[0].exampleEn);
+  await noOverflow(page);
+  if (process.env.CAPTURE)
+    await page.screenshot({
+      path: "tmp/" + browserName + "detail.png",
+      fullPage: true,
+    });
+  await button(page, "다시").tap();
+  await expect(page.locator(".word")).toHaveText(data.words[1].word);
+  await nav(page, "홈");
+  await expect(page.locator(".big")).toContainText("1 / 20개");
+  await nav(page, "설정");
+  await input(page)
+    .first()
+    .setInputFiles({
+      name: "bad.json",
+      mimeType: "application/json",
+      buffer: Buffer.from("{"),
+    });
+  await expect(page.getByRole("status")).toContainText("파일을 읽지");
+  await input(page).first().setInputFiles(local);
+  await expect(page.locator(".big")).toContainText("1 / 20개");
+  await button(page, "이어하기").tap();
+  await expect(page.locator(".word")).toHaveText(data.words[1].word);
+  await nav(page, "홈");
+  await nav(page, "설정");
+  await button(page, "30개").click();
+  await expect(button(page, "30개")).toHaveAttribute("aria-pressed", "true");
+  await button(page, "어둡게").click();
+  await expect(page.locator(".shell")).toHaveAttribute("data-theme", "dark");
+  const downloaded = page.waitForEvent("download");
+  await button(page, "진도 백업").click();
+  const file = await downloaded;
+  expect(file.suggestedFilename()).toMatch(/\.backup\.json$/);
+  const path = await file.path();
+  page.once("dialog", (d) => d.dismiss());
+  await button(page, "진도 초기화").click();
+  await nav(page, "홈");
+  await expect(page.locator(".big")).toContainText("1 / 30개");
+  await nav(page, "설정");
+  page.once("dialog", (d) => d.accept());
+  await button(page, "진도 초기화").click();
+  await expect(page.getByRole("status")).toContainText("초기화했어요");
+  await nav(page, "홈");
+  await expect(page.locator(".big")).toContainText("0 / 30개");
+  await nav(page, "설정");
+  page.once("dialog", (d) => d.accept());
+  await input(page).last().setInputFiles(path);
+  await expect(page.getByRole("status")).toContainText("복원했어요");
+  await nav(page, "홈");
+  await expect(page.locator(".big")).toContainText("1 / 30개");
+  await nav(page, "복습");
+  await page.getByRole("button", { name: /오늘 헷갈린/ }).click();
+  await expect(page.locator(".word")).toHaveText(word.word);
+  await expect(button(page, "즐겨찾기 해제")).toBeVisible();
+  expect(errors).toEqual([]);
+  expect(requests).toEqual([]);
+});
+
+test("search, normalized Korean, pagination, selected DAY, word detail and phrases", async ({
+  page,
+  browserName,
+}) => {
+  const data: Dataset = JSON.parse(readFileSync(local, "utf8"));
+  await start(page);
+  await nav(page, "단어장");
+  await expect(page.locator(".day")).toHaveCount(20);
+  await button(page, "다음").click();
+  await expect(page.locator(".day").first()).toContainText("DAY 021");
+  const search = page.getByRole("searchbox");
+  await search.fill(data.words[0].meaningsKo[0].normalize("NFD"));
+  await expect(page.locator(".entry").first()).toContainText(
+    data.words[0].word,
+  );
+  await search.fill(data.words[2999].word.toUpperCase());
+  await expect(page.locator(".entry")).toContainText(data.words[2999].word);
+  await search.fill("3000");
+  await page.locator(".entry").click();
+  await expect(page.getByRole("dialog")).toContainText(data.words[2999].usage!);
+  await page.getByRole("dialog").getByRole("button", { name: "닫기" }).click();
+  await button(page, "즐겨찾기 추가").click();
+  await button(page, "즐겨찾기").click();
+  await search.fill("");
+  await expect(page.locator(".entry")).toHaveCount(1);
+  await button(page, "미학습").click();
+  await expect(page.locator(".entry")).toHaveCount(20);
+  await page.getByLabel("DAY 이동").selectOption("150");
+  await button(page, "DAY 150 학습하기").click();
+  await expect(page.locator(".word")).toHaveText(data.words[2980].word);
+  for (let i = 1; i <= 14; i++) {
+    await button(page, "다음").click();
+    await expect(page.locator(".word")).toHaveText(data.words[2980 + i].word);
+  }
+  await button(page, "뜻 보기").click();
+  await expect(page.locator(".example")).toContainText("용례");
+  await noOverflow(page);
+  if (process.env.CAPTURE)
+    await page.screenshot({
+      path: "tmp/" + browserName + "phrase.png",
+      fullPage: true,
+    });
+  await nav(page, "홈");
+  await nav(page, "설정");
+  await page.getByLabel("학습 시작 순서").selectOption("148");
+  await nav(page, "홈");
+  await button(page, "오늘 학습 시작").click();
+  await expect(page.locator(".word")).toHaveText(data.words[2940].word);
+  await noOverflow(page);
+  await nav(page, "홈");
+  await nav(page, "단어장");
+  const longest = data.words.reduce((a, b) =>
+    a.word.length > b.word.length ? a : b,
+  );
+  const longestExample = data.words.reduce((a, b) =>
+    (a.exampleEn?.length ?? 0) > (b.exampleEn?.length ?? 0) ? a : b,
+  );
+  for (const w of [longest, longestExample]) {
+    await search.fill(w.id);
+    await page.locator(".entry").first().click();
+    await expect(page.getByRole("dialog")).toContainText(
+      w.exampleEn ?? w.usage!,
+    );
+    await noOverflow(page);
+    expect(
+      await page
+        .getByRole("dialog")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "닫기" })
+      .click();
+  }
+});
+
+test("rollover and due review are based on Seoul midnight", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-12-17T14:58:00Z") });
+  await start(page);
+  await button(page, "오늘 학습 시작").click();
+  await button(page, "뜻 보기").click();
+  await button(page, "애매함").click();
+  await expect(page.getByText("1개 평가 완료")).toBeVisible();
+  await nav(page, "홈");
+  await page.clock.fastForward(180000);
+  await expect(page.locator(".big")).toContainText("0 / 20개");
+  await expect(page.getByText("복습 대기", { exact: false })).toContainText(
+    "1개",
+  );
+  await nav(page, "복습");
+  await button(page, "복습 시작").click();
+  await button(page, "뜻 보기").click();
+  await button(page, "암기함").click();
+  await expect(page.getByText("복습 완료", { exact: true })).toBeVisible();
+  await expect(page.getByText("1회", { exact: true })).toBeVisible();
+});

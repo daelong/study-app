@@ -1,0 +1,228 @@
+import {
+  backupSchema,
+  type Session,
+  type Profile,
+  type ReviewEvent,
+  type Rating,
+  type Vocab,
+  type Settings,
+  type Mode,
+} from "./schema";
+
+export const dayLabel = (d: number) => "DAY " + String(d).padStart(3, "0");
+// Seoul has UTC+9 year round. Always use UTC operations after shifting.
+export function studyDate(time = Date.now()) {
+  return new Date(time + 9 * 3600000).toISOString().slice(0, 10);
+}
+export function addDays(date: string, n: number) {
+  return new Date(Date.parse(date + "T00:00:00Z") + 86400000 * n)
+    .toISOString()
+    .slice(0, 10);
+}
+export type Progress = {
+  wordId: string;
+  state: "learning" | "review" | "mastered";
+  intervalDays: number;
+  reviewStreak: number;
+  dueAt: string;
+  attempts: number;
+  lapses: number;
+  lastReviewedAt: string;
+  firstDate: string;
+};
+export type ProgressMap = Record<string, Progress | undefined>;
+export function schedule(
+  previous: Progress | undefined,
+  e: ReviewEvent,
+): Progress {
+  const success = e.rating === "good";
+  const last = previous && studyDate(Date.parse(previous.lastReviewedAt));
+  // One advancement per calendar day. Extra practice cannot cancel a lapse.
+  const advance = !last || last < e.studyDate;
+  const streak = success ? (previous?.reviewStreak ?? 0) + Number(advance) : 0;
+  const intervalDays = [1, 3, 7, 14, 30][Math.min(streak, 4)];
+  const base = last && last > e.studyDate ? last : e.studyDate;
+  return {
+    wordId: e.wordId,
+    attempts: (previous?.attempts ?? 0) + 1,
+    lapses: (previous?.lapses ?? 0) + Number(e.rating === "again"),
+    lastReviewedAt:
+      previous && Date.parse(previous.lastReviewedAt) > Date.parse(e.reviewedAt)
+        ? previous.lastReviewedAt
+        : e.reviewedAt,
+    firstDate: previous?.firstDate ?? e.studyDate,
+    reviewStreak: streak,
+    intervalDays,
+    dueAt: addDays(base, intervalDays),
+    state: streak >= 4 ? "mastered" : streak ? "review" : "learning",
+  };
+}
+export function replay(events: ReviewEvent[]) {
+  const map: ProgressMap = {};
+  for (const event of events)
+    map[event.wordId] = schedule(map[event.wordId], event);
+  return map;
+}
+export function summary(
+  progress: ProgressMap,
+  events: ReviewEvent[],
+  today: string,
+) {
+  const all = Object.values(progress).filter((p): p is Progress => !!p);
+  const ordered = all.sort(
+    (a, b) =>
+      a.dueAt.localeCompare(b.dueAt) || a.wordId.localeCompare(b.wordId),
+  );
+  const todayEvents = events.filter((e) => e.studyDate === today);
+  const latest = new Map(todayEvents.map((e) => [e.wordId, e.rating]));
+  const fresh = all.filter((p) => p.firstDate === today).length;
+  return {
+    total: all.length,
+    fresh,
+    mastered: all.filter((p) => p.state === "mastered").length,
+    due: ordered.filter((p) => p.dueAt <= today).map((p) => p.wordId),
+    next: ordered.find((p) => p.dueAt > today)?.dueAt,
+    weak: Array.from(
+      new Set(
+        todayEvents.filter((e) => e.rating !== "good").map((e) => e.wordId),
+      ),
+    ),
+    retry: Array.from(latest)
+      .filter(([, r]) => r === "again")
+      .map(([id]) => id),
+    reviews: todayEvents.length - fresh,
+  };
+}
+export function newQueue(
+  words: Vocab[],
+  progress: ProgressMap,
+  settings: Settings,
+  fresh: number,
+) {
+  const start = ((settings.startDay ?? 1) - 1) * 20;
+  const ordered = start
+    ? [...words.slice(start), ...words.slice(0, start)]
+    : words;
+  return ordered
+    .filter((w) => !progress[w.id])
+    .slice(0, Math.max(0, settings.goal - fresh))
+    .map((w) => w.id);
+}
+export const complete = (s: Session) =>
+  s.queue.length > 0 && s.queue.length === s.ratedIds.length;
+export function pending(profile: Profile, mode: Mode, today: string) {
+  const session = profile.sessions[mode];
+  return session && session.studyDate === today && !complete(session)
+    ? session
+    : undefined;
+}
+export function openSession(
+  profile: Profile,
+  mode: Mode,
+  queue: string[],
+  today: string,
+  id: string,
+): Profile {
+  const previous = pending(profile, mode, today);
+  const resume = previous && (mode !== "day" || previous.queue[0] === queue[0]);
+  const s = resume
+    ? previous
+    : {
+        mode,
+        queue,
+        studyDate: today,
+        id,
+        ratedIds: [],
+        cursor: 0,
+        revealed: false,
+      };
+  if (!s.queue.length) return profile;
+  return {
+    ...profile,
+    active: mode,
+    sessions: { ...profile.sessions, [mode]: s },
+  };
+}
+export function replaceSession(profile: Profile, s: Session): Profile {
+  return { ...profile, sessions: { ...profile.sessions, [s.mode]: s } };
+}
+export function rate(s: Session, rating: Rating, now = Date.now()) {
+  const wordId = s.queue[s.cursor];
+  if (
+    !s.revealed ||
+    !wordId ||
+    s.ratedIds.includes(wordId) ||
+    s.studyDate !== studyDate(now)
+  )
+    return null;
+  const event: ReviewEvent = {
+    wordId,
+    id: s.id + ":" + wordId,
+    sessionId: s.id,
+    studyDate: s.studyDate,
+    reviewedAt: new Date(now).toISOString(),
+    rating,
+  };
+  const ratedIds = [...s.ratedIds, wordId];
+  const done = new Set(ratedIds);
+  let cursor = s.cursor;
+  if (done.size < s.queue.length) {
+    do {
+      cursor = (cursor + 1) % s.queue.length;
+    } while (done.has(s.queue[cursor]));
+  }
+  return { event, session: { ...s, ratedIds, cursor, revealed: false } };
+}
+export function readBackup(input: unknown) {
+  const data = backupSchema.parse(input);
+  const fail = () => {
+    throw new Error("Invalid backup");
+  };
+  const limit = data.datasetId === "sample" ? 10 : 3000;
+  const validId = (id: string) => Number(id) <= limit;
+  if (
+    !data.profile.bookmarks.every(validId) ||
+    (data.profile.settings.startDay ?? 1) > Math.ceil(limit / 20)
+  )
+    fail();
+  const ids = new Map<string, Set<string>>();
+  const dates = new Map<string, string>();
+  for (const e of data.events) {
+    if (
+      !validId(e.wordId) ||
+      (dates.has(e.sessionId) && dates.get(e.sessionId) !== e.studyDate)
+    )
+      fail();
+    dates.set(e.sessionId, e.studyDate);
+    if (
+      e.id !== e.sessionId + ":" + e.wordId ||
+      e.studyDate !== studyDate(Date.parse(e.reviewedAt))
+    )
+      fail();
+    const seen = ids.get(e.sessionId) ?? new Set<string>();
+    if (seen.has(e.wordId)) fail();
+    seen.add(e.wordId);
+    ids.set(e.sessionId, seen);
+  }
+  const { sessions, active } = data.profile;
+  if (active && !sessions[active]) fail();
+  const sessionIds = new Set<string>();
+  for (const [mode, s] of Object.entries(sessions)) {
+    if (!s) continue;
+    if (
+      sessionIds.has(s.id) ||
+      !s.queue.every(validId) ||
+      (dates.has(s.id) && dates.get(s.id) !== s.studyDate)
+    )
+      fail();
+    sessionIds.add(s.id);
+    const seen = ids.get(s.id);
+    if (
+      s.mode !== mode ||
+      (seen?.size ?? 0) !== s.ratedIds.length ||
+      !s.ratedIds.every((id) => seen?.has(id))
+    )
+      fail();
+  }
+  return data;
+}

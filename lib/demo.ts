@@ -1,0 +1,91 @@
+import type { Dataset, Vocab } from "./schema";
+const samples = [
+  [
+    "sketchbook",
+    "스케치북",
+    "I drew a tiny lighthouse in my sketchbook.",
+    "나는 스케치북에 작은 등대를 그렸다.",
+  ],
+  [
+    "daybreak",
+    "새벽",
+    "We reached the hill at daybreak.",
+    "우리는 새벽에 언덕에 도착했다.",
+  ],
+  [
+    "keepsake",
+    "기념품",
+    "She kept the blue ribbon as a keepsake.",
+    "그녀는 파란 리본을 기념품으로 간직했다.",
+  ],
+  [
+    "crosswalk",
+    "횡단보도",
+    "The crosswalk leads to a small park.",
+    "횡단보도를 건너면 작은 공원이 나온다.",
+  ],
+  [
+    "pebble",
+    "조약돌",
+    "A smooth pebble lay by the stream.",
+    "개울 옆에 매끈한 조약돌이 있었다.",
+  ],
+  [
+    "workbench",
+    "작업대",
+    "I left the paint on the workbench.",
+    "나는 작업대 위에 페인트를 두었다.",
+  ],
+  [
+    "raindrop",
+    "빗방울",
+    "A raindrop landed on the lens.",
+    "빗방울 하나가 렌즈 위에 떨어졌다.",
+  ],
+  [
+    "bookcase",
+    "책장",
+    "The bookcase fits under the stairs.",
+    "책장이 계단 아래에 딱 맞는다.",
+  ],
+  [
+    "meadow",
+    "초원",
+    "A narrow path crosses the meadow.",
+    "좁은 길이 초원을 가로지른다.",
+  ],
+  [
+    "sailboat",
+    "돛단배",
+    "We saw a red sailboat from the cafe.",
+    "우리는 카페에서 빨간 돛단배를 보았다.",
+  ],
+];
+export const demo: Dataset = {
+  schemaVersion: 1,
+  datasetId: "sample",
+  title: "체험용 단어장",
+  sourceSha256: "0".repeat(64),
+  words: samples.map(
+    ([word, meaning, exampleEn, translationKo], index): Vocab => ({
+      id: String(index + 1).padStart(4, "0"),
+      word,
+      meaningsKo: [meaning],
+      exampleEn,
+      translationKo,
+      day: 1,
+      category: "일상 속 영어",
+      partsOfSpeech: ["n."],
+      posInferred: false,
+      ipa: null,
+      usage: null,
+      patterns: [],
+      related: [],
+      examRefs: [],
+      senses: [],
+      detailed: false,
+      sourcePage: 0,
+      supplementalPage: null,
+    }),
+  ),
+};

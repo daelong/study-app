@@ -1,0 +1,156 @@
+# VOCA 3000
+
+2027년 9급 공무원 영어를 준비하는 개인용 모바일 단어장입니다. 단어를 보고 스스로 뜻을 떠올린 뒤 카드를 눌러 평가합니다. 앱에는 직접 작성한 체험용 카드 10개만 들어 있습니다. 개인 단어장은 각 브라우저에서 따로 가져옵니다.
+
+## 바로 실행하기
+
+Node.js 24.x와 npm을 사용합니다. nvm을 쓰는 경우 프로젝트 루트에서 `nvm install`과 `nvm use`로 버전을 맞출 수 있습니다. Python은 로컬 PDF 변환과 배포 전 검사에만 필요합니다.
+
+```bash
+npm ci
+npm run dev
+```
+
+[로컬 앱](http://localhost:3000)에서 **JSON 파일 선택**을 누르세요. 개인 파일이 아직 없으면 **샘플 단어 10개로 체험하기**를 사용할 수 있습니다. 체험 기록은 개인 단어장과 별도로 보관합니다.
+
+Next.js 16 App Router, React 19, TypeScript, Tailwind CSS 4, Pretendard, Lucide, Zod, IndexedDB와 idb를 사용합니다. 개발과 빌드는 이 환경에서 재현 가능한 Webpack으로 설정했습니다. 비로그인 학습에는 계정이 필요하지 않습니다. Google 로그인과 계정별 동기화는 Next.js 서버와 Supabase Cloud를 사용합니다.
+
+## Google 로그인과 클라우드 백엔드
+
+상단의 **로그인** 또는 **설정 → Google로 로그인**을 사용하세요. Google에서 돌아온 후 기존 기기 기록을 계정으로 옮기려면 **설정 → 비로그인 기록 복사하기**를 선택합니다. 이 작업은 계정의 진도를 대체하므로 확인 후 진행하세요. 원래 기기 기록은 유지됩니다. 로그아웃하면 비로그인 기록으로 돌아갑니다.
+
+| 데이터 | 저장 위치 |
+|---|---|
+| 단어장 JSON과 원문, 체험용 진도, 비로그인 기록 | 해당 브라우저의 IndexedDB |
+| 로그인한 사용자의 설정, 즐겨찾기, 세션과 학습 위치 | Supabase Postgres의 `voca_study_profiles` |
+| 로그인한 사용자의 단어 번호, 평가, 학습 시각 | Supabase Postgres의 `voca_review_events` |
+| Google 로그인 세션 | Supabase Auth와 Next.js 서버가 읽는 HttpOnly 쿠키 |
+
+다른 기기에서 같은 계정으로 로그인한 뒤 같은 개인 JSON을 가져오면 학습을 이어갈 수 있습니다. 원본 파일은 클라우드에 전송하지 않습니다. 서버에는 단어장 구분을 위한 해시와 학습 기록만 보냅니다. 같은 브라우저를 공유하면 계정과 관계없이 이미 가져온 단어장과 비로그인 기록은 보일 수 있습니다.
+
+기록을 저장할 때 서버 응답 후 UI를 갱신합니다. 접속 시, 창에 다시 포커스할 때, 화면을 보는 동안 1분마다 최신 버전을 확인합니다. **설정 → 최신 기록 불러오기**로 직접 갱신할 수 있습니다. 두 기기에서 동시에 수정하면 먼저 저장한 기록을 불러오며 나중에 시도한 변경은 다시 입력해야 합니다. 계정 모드는 네트워크가 필요합니다. 진도 초기화와 백업 복원은 계정에 연결된 다른 기기에도 반영됩니다. 클라우드 일괄 복원 요청의 한도는 4MB입니다.
+
+### 대시보드에서 데이터 확인하기
+
+Supabase에 프로젝트 관리 계정으로 로그인하고 [Table Editor](https://supabase.com/dashboard/project/gofxlhcjxcamfuoupwtb/editor)에서 `public` 스키마를 선택합니다. 아래 링크는 현재 VOCA 3000 프로젝트 전용입니다.
+
+| 확인할 내용 | 열어 볼 화면 | 확인할 값 |
+|---|---|---|
+| Google 로그인 계정 | [Authentication → Users](https://supabase.com/dashboard/project/gofxlhcjxcamfuoupwtb/auth/users) | 사용자 ID, 이메일, 마지막 로그인 |
+| 진도와 즐겨찾기 | [voca_study_profiles](https://supabase.com/dashboard/project/gofxlhcjxcamfuoupwtb/editor/17665) | `profile` 안의 설정, 학습 세션, 즐겨찾기와 `updated_at` |
+| 단어별 평가 이력 | [voca_review_events](https://supabase.com/dashboard/project/gofxlhcjxcamfuoupwtb/editor/17682) | `word_id`, `rating`, `reviewed_at`, `study_date` |
+
+처음 로그인하면 Users에 계정이 생깁니다. 로그인한 브라우저에서 개인 단어장을 가져와 카드 한 장을 평가한 뒤 두 테이블을 새로고침하세요. Users의 사용자 ID로 각 테이블의 `user_id`를 필터링하면 본인 기록만 확인할 수 있습니다. 평가는 `again`(다시), `hard`(애매함), `good`(암기함)으로 저장됩니다. 샘플 체험과 비로그인 학습은 기기에만 기록됩니다.
+
+### 운영 환경 구성
+
+이 프로젝트의 Supabase Cloud 인스턴스는 [voca-3000](https://supabase.com/dashboard/project/gofxlhcjxcamfuoupwtb)입니다. 이미 적용한 마이그레이션은 중복 실행하지 마세요.
+
+1. 다른 인스턴스를 사용할 때만 `supabase/migrations/`의 SQL을 순서대로 적용합니다. `supabase/tests/rls.sql`은 SQL Editor에서 실행하는 트랜잭션 테스트입니다. 두 개의 임시 사용자를 이용하고 마지막에 롤백합니다.
+2. 루트의 `.env.example`을 참고해 `.env.local`에 `SUPABASE_URL`과 `SUPABASE_PUBLISHABLE_KEY`를 설정합니다. 대시보드의 Connect에서 URL과 `sb_publishable_` 키를 확인할 수 있습니다. 서비스 역할 키는 사용하지 않습니다. Vercel에도 같은 변수와 고정 사이트 주소 `APP_ORIGIN`을 설정하고 다시 빌드합니다. 개발 환경은 APP_ORIGIN을 비워 둘 수 있습니다.
+3. [Google Cloud 클라이언트](https://console.cloud.google.com/auth/clients?project=voca-3000)에서 웹 애플리케이션을 사용합니다. Google의 승인된 리디렉션 URI는 `https://gofxlhcjxcamfuoupwtb.supabase.co/auth/v1/callback`입니다. OAuth 클라이언트 ID와 보안 비밀번호는 [Supabase Google 공급자 설정](https://supabase.com/dashboard/project/gofxlhcjxcamfuoupwtb/auth/providers)에만 등록합니다. [Google 로그인 공식 안내](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)
+4. [Supabase URL 설정](https://supabase.com/dashboard/project/gofxlhcjxcamfuoupwtb/auth/url-configuration)에 앱의 반환 경로 `http://127.0.0.1:3000/auth/callback`, `http://localhost:3000/auth/callback` 및 실제 배포 주소의 `/auth/callback`을 각각 등록하세요. 배포 후 Site URL은 실제 고정 도메인으로 지정합니다. Google의 승인된 URI와 Supabase가 앱으로 돌아오는 경로는 서로 다릅니다.
+
+### 서버 API와 확장
+
+- `/api/account`는 Google OAuth 시작, 로그인 상태 확인과 현재 기기 로그아웃을 처리합니다. `/auth/callback`에서 PKCE 코드를 교환합니다. 인증 정보를 로그나 URL에 직접 기록하지 마세요.
+- `/api/study`는 로그인 검증 후 조회와 변경 요청을 처리합니다. 일반 평가는 한 번에 한 이벤트만 보냅니다. Postgres 함수가 예상 버전을 확인하고 세션과 이력을 원자적으로 저장합니다. 소유자는 데이터베이스의 `auth.uid()`로 정하며 RLS로 사용자 간 접근을 제한합니다. [Supabase RLS 안내](https://supabase.com/docs/guides/database/postgres/row-level-security)
+- 향후 AI 기능을 추가할 때는 서버 라우트에서 `lib/server/supabase.ts`의 사용자 검증을 재사용하고 계정별 사용량 제한을 적용하세요. AI 비밀 키는 서버 환경 변수에만 저장합니다. 현재 AI 호출 및 단어장 원문 전송 기능은 없습니다.
+
+## 원본 PDF 변환
+
+이미 `private-output/voca3000.json`과 `private-output/validation-report.json`이 있고 보고서의 `valid`가 `true`라면 변환 단계는 건너뛰세요. 변환기는 지정한 864쪽짜리 Flexcil 판본 전용입니다. 원본 PDF 경로는 한글 이름과 공백을 포함해 따옴표로 감싸세요. 원본 위치는 자유롭게 지정할 수 있습니다.
+
+Python 3.12로 확인한 macOS 및 Linux 명령입니다.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r scripts/requirements.txt
+python scripts/extract_vocab.py --input "private-source/원본.pdf" --output "private-output/voca3000.json" --report "private-output/validation-report.json"
+```
+
+Windows PowerShell에서는 `py -3.12 -m venv .venv` 후 `.venv\Scripts\Activate.ps1`을 실행하고 위의 pip 설치와 변환 명령을 사용합니다. 예시의 `private-source/원본.pdf`를 실제 경로로 바꾸세요.
+
+- 실제 페이지 11~417의 본문과 418~437의 보충만 처리합니다. 표지와 안내, 가림용 복제본은 제외합니다. PDF는 수정하지 않습니다.
+- 열 좌표와 글자 크기로 뜻, 품사, IPA, 문법, 연계 어휘, 예문, 해석, 용례, 기출 표시를 분리하고 모든 본문 행을 원래 텍스트 추출 순서와 대조합니다. 보충은 번호, 표제어, DAY, 본문 페이지와 뜻별 순서를 검사합니다.
+- 검증에 실패하면 종료 코드 1과 오류 보고서를 남깁니다. 이전에 성공한 JSON은 덮어쓰지 않습니다. 최근 보고서의 성공 여부와 원본 SHA-256을 확인하세요.
+- 보고서에는 스키마 버전, 원본 해시, 일별 수량, 결손·중복 번호, 줄바꿈이 있는 번호와 필드별 집계가 있습니다. 단어장 JSON은 UTF-8이며 ID를 네 자리 문자열로 보존합니다.
+
+### 제공된 판본의 확인 결과
+
+| 검사 | 결과 |
+|---|---|
+| 본문 | 0001~3000, 누락·중복 0개, DAY 001~150 각 20개 |
+| 뜻별 보충 | 본문 60개에 예문 180개 연결 |
+| 내용 | 한국어 뜻 누락 0개, 영어 예문 또는 용례 누락 0개 |
+| 상세 해설 | 448개 중 상세 표시 344개, 기출 회차가 대신 표시된 항목 104개 |
+| 기출 표시 | 표제어 199개 |
+| 원문 용례 | 2,552개. 구문도 있어 예문과 구분 |
+| 참고 필드 | 추정 품사 1,894개, IPA 미기재 338개 |
+| 원본 대조 | 본문 3,000행 자동 대조, 줄바꿈 312행. 경계와 긴 숙어 등을 포함한 32개 표본을 화면으로 확인 |
+
+검사한 표본 번호는 0001, 0004, 0005, 0053, 0073, 0199, 0200, 0201, 0207, 0453, 0499, 0849, 1199, 1200, 1201, 1499, 1500, 1501, 1797, 2044, 2199, 2200, 2201, 2345, 2699, 2700, 2701, 2741, 2937, 2995, 2999, 3000입니다.
+
+원문에 없는 IPA와 해석을 생성하지 않습니다. 별표가 붙은 품사는 추정값입니다. 기출은 확인한 회차만 나타냅니다. 검사는 원본과의 구조 및 내용 일치 여부를 다루며 사전적 정확성 전체를 보증하지 않습니다.
+
+## 휴대폰으로 가져오기
+
+1. PC의 `private-output/voca3000.json` 한 파일을 AirDrop이나 USB 등으로 본인 휴대폰의 파일 앱에 저장합니다. 원본 PDF와 보고서는 휴대폰에 옮길 필요가 없습니다.
+2. 휴대폰에서 사용할 고정 주소로 접속하고 **JSON 파일 선택**을 누릅니다. 체험 중이라면 **체험 종료**를 먼저 누릅니다. 이미 단어장이 있으면 **설정 → 단어장 가져오기**를 사용합니다.
+3. 홈에 DAY 001과 신규 목표가 보이면 **오늘 학습 시작**을 누릅니다. 앱은 3,000개 및 150 DAY, 보충 60개와 스키마를 검사하고 이 브라우저의 IndexedDB에 저장합니다.
+4. 같은 파일을 다시 가져오면 기록을 유지합니다. 다른 데이터셋 전환은 확인 후 별도 보관합니다. 스키마 버전 1만 읽을 수 있습니다. 다른 버전은 변환기로 다시 만들어야 합니다.
+
+### 사용법과 복습 규칙
+
+- 홈은 오늘 처음 평가한 고유 단어 수, 복습 대기, 전체 학습량, 암기 완료, 날짜별 신규 수와 복습 횟수를 구분합니다. 하루 목표는 10·20·30·40·60개입니다. 선택 DAY부터 시작하면 끝 번호 뒤에 앞쪽 미학습 단어로 돌아갑니다.
+- 카드를 탭하거나 단어에 포커스를 두고 Space를 누르면 뜻이 열리고 닫힙니다. 스피커는 설치된 로컬 영어 음성 중 미국 영어를 우선 사용합니다. 브라우저에서 사용할 수 있는 영어 음성이 없으면 안내가 나옵니다.
+- 좌우 스와이프, 방향키, 이전·다음은 탐색만 합니다. 뜻 공개 후 평가하면 미평가 카드로 이동하고 건너뛴 카드도 다시 나옵니다. 별표는 즐겨찾기입니다. 자세히 보기에서 문법·연계 어휘와 뜻별 예문 등을 봅니다.
+- ‘다시’와 ‘애매함’은 다음 날 복습합니다. ‘다시’는 별도 재시도 목록에도 들어가 완료 화면이나 복습 탭에서 바로 연습할 수 있습니다. ‘암기함’을 서로 다른 날짜에 연속 선택하면 3·7·14·30일 간격으로 복습합니다. 네 번째부터 암기 완료이며 이후에도 복습 대상입니다.
+- 서울 자정을 기준으로 당일 신규 목표를 새로 계산합니다. 같은 날 다시 연습해도 연속 성공은 추가로 오르지 않습니다. 당일 첫 평가 이후 같은 단어의 추가 평가는 복습 횟수로 셉니다. 복습은 기한이 오래된 순서입니다.
+- 학습 모드별로 당일 큐와 위치, 공개 상태를 저장합니다. 목표량이나 시작 DAY를 변경하면 미학습 단어로 신규 큐를 다시 구성합니다. 다른 DAY를 선택하면 해당 DAY로 전환합니다. 평가 이력은 보존됩니다.
+- 단어장에서는 20개씩 페이지를 넘기며 번호, 영어, 한국어 뜻을 검색하고 학습 상태나 즐겨찾기로 필터링할 수 있습니다.
+
+## 백업과 주의 사항
+
+오프라인 PWA, 알림, 객관식 퀴즈는 제공하지 않습니다. 브라우저·기기·사이트 주소가 바뀌면 단어장을 다시 가져와야 합니다. 시크릿 모드, 사이트 데이터 삭제, 저장 공간 정리로 비로그인 기록이 사라질 수 있습니다.
+
+**설정 → 단어장 내보내기**와 **진도 백업**으로 두 파일을 따로 보관하세요. 수동 복원이 필요한 경우 같은 단어장 JSON부터 가져온 후 **진도 복원**에서 `.backup.json`을 선택합니다. 백업에는 설정·즐겨찾기·세션·평가 이력이 들어 있으며 이력으로 복습 일정을 재구성합니다. 복원은 확인 후 해당 기록을 대체합니다. **진도 초기화**는 확인 후 현재 단어장의 세션, 통계, 평가 이력, 즐겨찾기를 지우고 설정과 단어장을 유지합니다.
+
+## 검증
+
+프로젝트 루트에서 실행합니다. E2E는 빌드 후 Playwright가 로컬 전용 포트 3168과 3169에 앱과 인증 모의 서버를 띄웁니다. 실제 Google 계정이나 운영 데이터를 사용하지 않습니다. PKCE 교환, 계정과 기기 기록 분리, 두 브라우저 동기화, 충돌, 로그아웃을 검사합니다. 클라우드 SQL 검증은 별도입니다.
+
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run build
+npx playwright install --only-shell chromium webkit
+npm run test:e2e
+python scripts/check_release.py
+```
+
+- Vitest는 서울 날짜 경계, 복습 간격과 강등, 재시도, 중복 평가, 마지막 카드, 목표와 DAY 경계, 데이터·백업 검증을 확인합니다.
+- Playwright는 Chromium과 WebKit에서 샘플 10개 흐름, 저장 실패 및 동시 탭 충돌을 확인합니다. 로컬 변환물이 있으면 실제 파일로 재가져오기, 백업·복원, 날짜 전환, 검색, 기출 자료의 상세 보기, 긴 문구와 네트워크 요청도 확인합니다. 파일이 없으면 개인 데이터 관련 테스트만 건너뜁니다.
+- 360·390·430·1280px 뷰포트에서 화면을 검사했습니다. 모바일 모의 환경이며 실제 iPhone Safari와 Android Chrome, 기기 스피커 출력은 확인하지 않았습니다. 발음 테스트에는 음성 지원 및 미지원 모의 객체를 사용합니다.
+- `python scripts/check_release.py`는 두 제외 파일, Git 추적 및 추적 예정 경로, Next.js 빌드 파일과 의존 경로를 검사합니다. 변환물이 있으면 원본 해시와 영어 예문·용례 표본 30개가 소스와 배포 파일에 섞이지 않았는지도 검사합니다. 이 검사는 모든 개인정보를 탐지하지는 못합니다.
+
+## Vercel 배포 준비
+
+1. 위의 검증을 마치고 `git status --short --untracked-files=all`, `git ls-files`로 앱 코드만 포함하는지 확인합니다. 원본 PDF, 개인 JSON, 원문 로그, 백업을 Git, public 폴더, 앱 번들, 환경 변수에 넣지 마세요. 프로젝트 루트의 두 제외 파일을 유지합니다. [Vercel 파일 제외 안내](https://vercel.com/docs/deployments/vercel-ignore)
+2. 배포할 때 앱 소스만 GitHub 저장소에 올리고 Vercel의 **Add New → Project**에서 해당 저장소를 가져옵니다. [Vercel Git 연결 안내](https://vercel.com/docs/git)
+3. 루트는 저장소 최상위, 프레임워크는 Next.js, Node.js는 24.x, 설치는 `npm ci`, 빌드는 `npm run build`로 설정합니다. 출력 디렉터리는 프레임워크 기본값을 사용합니다. [Vercel 빌드 설정](https://vercel.com/docs/builds/configure-a-build)
+4. 배포 후 고정 주소에서 먼저 샘플로 확인하고 개인 파일을 가져옵니다. 비로그인 기록은 고정 주소로 자동 이동하지 않습니다. 운영 주소를 Google 인증과 Supabase 반환 URL 설정에 반영하세요.
+
+### 코드 위치
+
+| 경로 | 역할 |
+|---|---|
+| `app/` | 홈, 학습, 복습, 단어장, 설정과 반응형 테마 |
+| `components/` | 앱 상태, 가져오기, 카드 상세, 음성, 공통 UI |
+| `lib/schema.ts`, `lib/engine.ts` | 데이터 검증, 세션, 복습 계산, 백업 검사 |
+| `app/api/`, `app/auth/`, `lib/server/` | 서버 인증, 계정과 학습 API |
+| `lib/cloud.ts`, `lib/cloud-schema.ts`, `supabase/` | 동기화, 데이터 검증, SQL 및 접근 정책 |
+| `lib/db.ts`, `lib/demo.ts` | IndexedDB 트랜잭션, 독립 체험 자료 |
+| `scripts/`, `tests/` | 로컬 변환, 배포 전 검사, 단위 및 E2E 테스트 |

@@ -1,0 +1,153 @@
+import { openDB, type DBSchema } from "idb";
+import {
+  emptyProfile,
+  type ReviewEvent,
+  type Dataset,
+  type Profile,
+} from "./schema";
+import { replay, schedule, type ProgressMap } from "./engine";
+
+interface Storage extends DBSchema {
+  meta: { key: string; value: { key: string | null; revision: string } };
+  datasets: { key: string; value: Dataset };
+  profiles: { key: string; value: Profile };
+  events: { key: [string, number]; value: ReviewEvent };
+}
+function connect() {
+  return openDB<Storage>("voca-3000", 1, {
+    upgrade(db) {
+      db.createObjectStore("datasets");
+      db.createObjectStore("profiles");
+      db.createObjectStore("events");
+      db.createObjectStore("meta");
+    },
+  });
+}
+const range = (id: string) =>
+  IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER]);
+export type Snapshot = {
+  revision: string;
+  dataset: Dataset | null;
+  profile: Profile;
+  events: ReviewEvent[];
+  progress: ProgressMap;
+};
+export const initial: Snapshot = {
+  revision: "",
+  dataset: null,
+  profile: emptyProfile(),
+  events: [],
+  progress: {},
+};
+export class Conflict extends Error {}
+export function uid() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+export async function load(): Promise<Snapshot> {
+  const db = await connect();
+  try {
+    const tx = db.transaction(["meta", "datasets", "profiles", "events"]);
+    const meta = await tx.objectStore("meta").get("active");
+    const key = meta?.key;
+    if (!key) return { ...initial, revision: meta?.revision ?? "" };
+    const [dataset, profile, events] = await Promise.all([
+      tx.objectStore("datasets").get(key),
+      tx.objectStore("profiles").get(key),
+      tx.objectStore("events").getAll(range(key)),
+    ]);
+    if (!profile || !dataset) throw new Error("Missing data");
+    return {
+      revision: meta.revision,
+      dataset,
+      profile,
+      events,
+      progress: replay(events),
+    };
+  } finally {
+    db.close();
+  }
+}
+// One revision per transaction prevents stale tabs from repeating an attempt.
+// Progress is a projection of ordered events, never a separate write that can drift.
+export type Change =
+  | {
+      kind: "activate";
+      dataset: Dataset | null;
+      theme?: Profile["settings"]["theme"];
+    }
+  | { kind: "replace"; profile: Profile; events: ReviewEvent[] }
+  | { kind: "edit"; profile: Profile; event?: ReviewEvent };
+export async function persist(
+  state: Snapshot,
+  change: Change,
+): Promise<Snapshot> {
+  const db = await connect();
+  try {
+    const tx = db.transaction(
+      ["meta", "datasets", "profiles", "events"],
+      "readwrite",
+    );
+    // A failed individual request also rejects tx.done. Keep both paths handled.
+    try {
+      const meta = tx.objectStore("meta"),
+        profiles = tx.objectStore("profiles"),
+        log = tx.objectStore("events");
+      const current = await meta.get("active");
+      if ((current?.revision ?? "") !== state.revision) throw new Conflict();
+      const revision = uid();
+      const dataset =
+        change.kind === "activate" ? change.dataset : state.dataset;
+      const key = dataset
+        ? dataset.datasetId + "@" + dataset.sourceSha256
+        : null;
+      let { profile, events, progress } = state;
+      if (!key || !dataset) {
+        profile = emptyProfile();
+        events = [];
+        progress = {};
+      } else if (change.kind === "activate") {
+        const existing = await profiles.get(key);
+        profile = existing ?? emptyProfile();
+        if (!existing && change.theme) profile.settings.theme = change.theme;
+        events = await log.getAll(range(key));
+        progress = replay(events);
+        await Promise.all([
+          tx.objectStore("datasets").put(dataset, key),
+          profiles.put(profile, key),
+        ]);
+      } else {
+        profile = change.profile;
+        if (change.kind === "replace") {
+          events = change.events;
+          progress = replay(events);
+          await log.delete(range(key));
+          await Promise.all(events.map((e, i) => log.add(e, [key, i])));
+        } else if (change.event) {
+          const e = change.event;
+          await log.add(e, [key, events.length]);
+          events = [...events, e];
+          progress = {
+            ...progress,
+            [e.wordId]: schedule(progress[e.wordId], e),
+          };
+        }
+        await profiles.put(profile, key);
+      }
+      await meta.put({ revision, key }, "active");
+      await tx.done;
+      return { dataset, profile, events, progress, revision };
+    } catch (error) {
+      // Explicit abort also covers a synchronous error after an event was enqueued.
+      try {
+        tx.abort();
+      } catch {
+        /* already finished */
+      }
+      await tx.done.catch(() => undefined);
+      throw error;
+    }
+  } finally {
+    db.close();
+  }
+}

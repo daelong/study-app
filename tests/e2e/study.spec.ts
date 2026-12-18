@@ -1,0 +1,182 @@
+import { test, expect, type Page } from "@playwright/test";
+import { demo } from "../../lib/demo";
+
+const button = (page: Page, name: string) =>
+  page.getByRole("button", { name, exact: true });
+async function sample(page: Page) {
+  await page.goto("/");
+  await button(page, "샘플 단어 10개로 체험하기").click();
+  await button(page, "오늘 학습 시작").click();
+  await expect(page.locator(".word")).toHaveText(demo.words[0].word);
+}
+async function width(page: Page) {
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - innerWidth,
+    ),
+  ).toBeLessThanOrEqual(0);
+}
+async function shot(page: Page, name: string) {
+  await page.evaluate(() => document.fonts.ready);
+  await width(page);
+  if (process.env.CAPTURE)
+    await page.screenshot({
+      path: "tmp/" + name + ".png",
+      animations: "disabled",
+      fullPage: true,
+    });
+}
+test.use({
+  viewport: { width: 390, height: 844 },
+  hasTouch: true,
+  isMobile: true,
+});
+test("ten sample cards: hide, swipe, navigate, resume, deduplicate and retry", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() =>
+    Object.defineProperty(window, "speechSynthesis", { value: undefined }),
+  );
+  await sample(page);
+  const word = page.locator(".word");
+  const face = page.locator(".face");
+  await expect(
+    page.getByText(demo.words[0].meaningsKo[0], { exact: true }),
+  ).toHaveCount(0);
+  await expect(button(page, "암기함")).toHaveCount(0);
+  await button(page, "영어 발음 듣기").tap();
+  await expect(page.getByRole("status")).toContainText("영어 발음");
+  await expect(face).toHaveAttribute("aria-expanded", "false");
+  await button(page, "알림 닫기").click();
+  await face.tap();
+  await expect(page.locator(".answer h2")).toHaveText(
+    demo.words[0].meaningsKo[0],
+  );
+  await face.tap();
+  await expect(face).toHaveAttribute("aria-expanded", "false");
+  await page.locator(".flash").evaluate((card) => {
+    for (const [type, x] of [
+      ["touchstart", 285],
+      ["touchend", 60],
+    ] as const) {
+      const e = new Event(type, { bubbles: true });
+      Object.assign(e, {
+        touches: [{ clientX: x, clientY: 150 }],
+        changedTouches: [{ clientX: x, clientY: 150 }],
+      });
+      card.dispatchEvent(e);
+    }
+  });
+  await expect(word).toHaveText(demo.words[1].word);
+  await expect(page.getByText("0개 평가 완료")).toBeVisible();
+  await face.press("Space");
+  await expect(face).toHaveAttribute("aria-expanded", "true");
+  await button(page, "즐겨찾기 추가").tap();
+  await expect(button(page, "즐겨찾기 해제")).toBeVisible();
+  await page.reload();
+  await expect(word).toHaveText(demo.words[1].word);
+  await expect(button(page, "즐겨찾기 해제")).toBeVisible();
+  await expect(face).toHaveAttribute("aria-expanded", "true");
+  await button(page, "다시").tap();
+  await expect(word).toHaveText(demo.words[2].word);
+  await button(page, "이전").click();
+  await expect(
+    page.getByText("이미 평가했어요", { exact: false }),
+  ).toBeVisible();
+  await expect(button(page, "다시")).toHaveCount(0);
+  await button(page, "다음").click();
+  for (const i of [2, 3, 4, 5, 6, 7, 8, 9, 0]) {
+    await expect(word).toHaveText(demo.words[i].word);
+    await expect(face).toHaveAttribute("aria-expanded", "false");
+    await button(page, "뜻 보기").click();
+    await button(page, i === 3 ? "애매함" : "암기함").click();
+  }
+  await expect(page.getByText("신규 학습 완료")).toBeVisible();
+  await button(page, "다시 선택한 1개 재시도").click();
+  await expect(word).toHaveText(demo.words[1].word);
+  await page.reload();
+  await button(page, "뜻 보기").tap();
+  await button(page, "암기함").tap();
+  await expect(page.getByText("10 / 10")).toBeVisible();
+  await expect(page.getByText("1회")).toBeVisible();
+  await page.getByText("홈으로 가기").click();
+  await expect(page.getByText("모든 단어를 학습했어요!")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+test("mobile and desktop layout", async ({ page, browserName }) => {
+  await page.goto("/");
+  await expect(button(page, "JSON 파일 선택")).toBeVisible();
+  for (const [width, height] of [
+    [360, 740],
+    [390, 844],
+    [430, 932],
+    [1280, 820],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await shot(page, browserName + width);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button(page, "샘플 단어 10개로 체험하기").click();
+  await expect(button(page, "오늘 학습 시작")).toBeVisible();
+  await shot(page, browserName + "home");
+  await button(page, "오늘 학습 시작").click();
+  await expect(page.locator(".word")).toBeVisible();
+  await shot(page, browserName + "face");
+  await button(page, "뜻 보기").click();
+  await expect(button(page, "다시")).toBeVisible();
+  await shot(page, browserName + "open");
+  await page.getByRole("link", { name: "홈", exact: true }).click();
+  await page.getByRole("link", { name: "설정" }).click();
+  await button(page, "어둡게").click();
+  await expect(page.locator(".shell")).toHaveAttribute("data-theme", "dark");
+  await shot(page, browserName + "dark");
+  await page.getByRole("link", { name: "단어장", exact: true }).click();
+  await expect(page.locator(".listing")).toBeVisible();
+  await shot(page, browserName + "days");
+});
+
+test("a failed write cannot advance a card or partially commit an event", async ({
+  page,
+}) => {
+  await sample(page);
+  await button(page, "뜻 보기").click();
+  await expect(button(page, "암기함")).toBeVisible();
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args: Parameters<typeof put>) {
+      if (this.name === "profiles")
+        throw new DOMException("Simulated", "QuotaExceededError");
+      return put.apply(this, args);
+    };
+  });
+  await button(page, "암기함").click();
+  await expect(page.getByRole("status")).toContainText("저장하지 못했어요");
+  await expect(page.getByText("0개 평가 완료")).toBeVisible();
+  await page.reload();
+  await expect(button(page, "암기함")).toBeVisible();
+  await expect(page.getByText("0개 평가 완료")).toBeVisible();
+  await button(page, "암기함").click();
+  await expect(page.getByText("1개 평가 완료")).toBeVisible();
+  await page.getByRole("link", { name: "홈", exact: true }).click();
+  await expect(page.locator(".big")).toContainText("1 / 10개");
+});
+test("concurrent tabs cannot double rate the same card", async ({
+  page,
+  context,
+}) => {
+  await sample(page);
+  await button(page, "뜻 보기").click();
+  await expect(button(page, "암기함")).toBeVisible();
+  const other = await context.newPage();
+  await other.goto("/study");
+  await expect(button(other, "다시")).toBeVisible();
+  await button(page, "암기함").click();
+  await expect(page.getByText("1개 평가 완료")).toBeVisible();
+  await button(other, "다시").click();
+  await expect(other.getByRole("status")).toContainText("다른 탭");
+  await expect(other.getByText("1개 평가 완료")).toBeVisible();
+  await other.getByRole("link", { name: "홈", exact: true }).click();
+  await expect(other.locator(".big")).toContainText("1 / 10개");
+});

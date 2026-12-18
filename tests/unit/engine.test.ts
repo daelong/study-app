@@ -1,0 +1,207 @@
+import { expect, test } from "vitest";
+import {
+  addDays,
+  studyDate,
+  openSession,
+  rate,
+  pending,
+  complete,
+  readBackup,
+  newQueue,
+  summary,
+  replay,
+} from "../../lib/engine";
+import {
+  emptyProfile,
+  defaultSettings,
+  datasetSchema,
+  type Rating,
+  type ReviewEvent,
+  type Session,
+} from "../../lib/schema";
+import { demo } from "../../lib/demo";
+
+const today = "2026-12-17";
+const now = Date.parse(today + "T14:59:59.999Z");
+function event(rating: Rating, n = 0, wordId = "0001"): ReviewEvent {
+  const studyDate = addDays(today, n);
+  return {
+    id: n + ":" + wordId,
+    sessionId: String(n),
+    wordId,
+    studyDate,
+    rating,
+    reviewedAt: studyDate + "T08:00:00.000Z",
+  };
+}
+test("Seoul midnight, month and year rollover", () => {
+  expect(studyDate(now)).toBe(today);
+  expect(studyDate(now + 1)).toBe("2026-12-18");
+  expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+});
+test("review intervals, mastery, lapse and reset", () => {
+  const events: ReviewEvent[] = [];
+  let offset = 0;
+  for (const interval of [3, 7, 14, 30, 30]) {
+    events.push(event("good", offset));
+    offset += interval;
+    expect(replay(events)["0001"]).toMatchObject({
+      dueAt: addDays(today, offset),
+      intervalDays: interval,
+      state: interval === 30 ? "mastered" : "review",
+    });
+  }
+  const p = replay(events);
+  expect(summary(p, events, addDays(today, offset)).due).toEqual(["0001"]);
+  for (const r of ["again", "hard"] as const) {
+    expect(replay([...events, event(r, offset)])["0001"]).toMatchObject({
+      state: "learning",
+      reviewStreak: 0,
+      intervalDays: 1,
+    });
+  }
+});
+test("same-day practice cannot inflate streak or new count", () => {
+  const list = [
+    event("good"),
+    event("good"),
+    event("again", 0, "0002"),
+    event("hard", 0, "0003"),
+  ];
+  const progress = replay(list);
+  expect(progress["0001"]?.reviewStreak).toBe(1);
+  expect(summary(progress, list, today)).toMatchObject({
+    fresh: 3,
+    reviews: 1,
+    due: [],
+    retry: ["0002"],
+    weak: ["0002", "0003"],
+  });
+  expect(summary(progress, list, addDays(today, 3))).toMatchObject({
+    fresh: 0,
+    reviews: 0,
+    due: ["0002", "0003", "0001"],
+  });
+  expect(
+    replay([...list, event("good", 0, "0002")])["0002"]?.intervalDays,
+  ).toBe(1);
+});
+test("empty, skipped, already rated, hidden and last cards", () => {
+  const profile = emptyProfile();
+  expect(openSession(profile, "new", [], today, "a")).toBe(profile);
+  const next = openSession(
+    profile,
+    "new",
+    ["0001", "0002", "0003"],
+    today,
+    "a",
+  );
+  const s = next.sessions.new!;
+  expect(rate(s, "good", now)).toBeNull();
+  expect(rate({ ...s, revealed: true }, "good", now + 1)).toBeNull();
+  const second = rate(
+    { ...s, cursor: 1, revealed: true },
+    "hard",
+    now,
+  )!.session;
+  expect(second.cursor).toBe(2);
+  expect(second.revealed).toBe(false);
+  expect(
+    rate({ ...second, cursor: 1, revealed: true }, "good", now),
+  ).toBeNull();
+  const third = rate({ ...second, revealed: true }, "again", now)!.session;
+  expect(third.cursor).toBe(0);
+  expect(complete(third)).toBe(false);
+  expect(
+    complete(rate({ ...third, revealed: true }, "good", now)!.session),
+  ).toBe(true);
+});
+test("independent retry session can resume until midnight", () => {
+  const ongoing: Session = {
+    mode: "retry",
+    studyDate: today,
+    queue: ["0001", "0002"],
+    cursor: 1,
+    ratedIds: ["0001"],
+    revealed: true,
+    id: "retry-attempt",
+  };
+  const profile = { ...emptyProfile(), sessions: { retry: ongoing } };
+  expect(pending(profile, "retry", addDays(today, 1))).toBeUndefined();
+  expect(
+    openSession(profile, "retry", ["0002"], today, "new").sessions.retry,
+  ).toEqual(ongoing);
+});
+test("new queue crosses day boundaries, wraps and ends", () => {
+  const words = Array.from({ length: 45 }, (_, i) => ({
+    ...demo.words[0],
+    id: String(i + 1).padStart(4, "0"),
+    day: 1 + Math.floor(i / 20),
+  }));
+  const p = replay([event("again")]);
+  expect(newQueue(words, p, { ...defaultSettings, goal: 30 }, 1).at(-1)).toBe(
+    "0030",
+  );
+  expect(
+    newQueue(words, p, { ...defaultSettings, startDay: 3 }, 0).slice(4, 6),
+  ).toEqual(["0045", "0002"]);
+  expect(
+    newQueue(
+      words,
+      replay(words.map((w) => event("good", 0, w.id))),
+      defaultSettings,
+      0,
+    ),
+  ).toEqual([]);
+});
+test("backups validate membership, uniqueness and dates", () => {
+  const profile = openSession(emptyProfile(), "new", ["0001"], today, "0");
+  profile.sessions.new!.ratedIds = ["0001"];
+  const data = {
+    ...demo,
+    profile,
+    events: [event("good")],
+    exportedAt: new Date(now).toISOString(),
+  };
+  expect(readBackup(data).events).toEqual(data.events);
+  expect(() => readBackup({ ...data, events: [] })).toThrow();
+  expect(() =>
+    readBackup({ ...data, events: [...data.events, ...data.events] }),
+  ).toThrow();
+  expect(() =>
+    readBackup({
+      ...data,
+      events: [{ ...data.events[0], studyDate: "2026-01-01" }],
+    }),
+  ).toThrow();
+});
+test("import rejects wrong counts, broken references, duplicate IDs and invalid day", () => {
+  const words = Array.from({ length: 3000 }, (_, i) => ({
+    ...demo.words[0],
+    sourcePage: 11,
+    id: String(i + 1).padStart(4, "0"),
+    day: Math.floor(i / 20) + 1,
+    senses:
+      i < 60
+        ? [{ meaningKo: "샘플", exampleEn: "A sample", translationKo: null }]
+        : [],
+    supplementalPage: i < 60 ? 418 : null,
+  }));
+  const data = { ...demo, words };
+  expect(datasetSchema.safeParse(data).success).toBe(true);
+  expect(datasetSchema.safeParse(demo).success).toBe(false);
+  for (const patch of [
+    { id: "0002" },
+    { day: 2 },
+    { senses: [] },
+    { exampleEn: null },
+    { meaningsKo: [] },
+  ]) {
+    expect(
+      datasetSchema.safeParse({
+        ...data,
+        words: [{ ...words[0], ...patch }, ...words.slice(1)],
+      }).success,
+    ).toBe(false);
+  }
+});
