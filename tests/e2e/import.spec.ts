@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync, existsSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import type { Dataset } from "../../lib/schema";
 
 const local = "private-output/voca3000.json";
@@ -23,10 +24,19 @@ async function noOverflow(page: Page) {
 }
 async function start(page: Page) {
   await page.goto("/");
+  const id = randomUUID();
+  await page.route(
+    "http://127.0.0.1:3169/auth/v1/authorize**",
+    (r) => r.continue({ url: r.request().url() + "&test_user=" + id }),
+    { times: 1 },
+  );
+  await button(page, "Google로 로그인").click();
+  await button(page, "JSON 파일로 등록하기").waitFor();
+  page.once("dialog", (d) => d.accept());
   await input(page).setInputFiles(local);
   await expect(page.locator(".big")).toContainText("/ 20개");
 }
-test("private import, real cards, reimport, invalid import, backup and recovery", async ({
+test("admin course import, real cards, reimport, invalid import, backup and recovery", async ({
   page,
   browserName,
 }) => {
@@ -36,21 +46,8 @@ test("private import, real cards, reimport, invalid import, backup and recovery"
   page.on("request", (r) => {
     const u = new URL(r.url());
     if (
-      r.method() !== "GET" ||
-      r.postData() ||
       u.hostname !== "127.0.0.1" ||
-      (!u.pathname.startsWith("/_next/") &&
-        ![
-          "/",
-          "/study",
-          "/review",
-          "/words",
-          "/settings",
-          "/api/account",
-          "/icon.svg",
-          "/favicon.ico",
-        ].includes(u.pathname)) ||
-      [...u.searchParams.keys()].some((k) => k !== "_rsc" && k !== "icon")
+      (r.postData()?.includes("meaningsKo") && u.pathname !== "/api/books")
     )
       requests.push(r.method() + " " + u.pathname);
   });

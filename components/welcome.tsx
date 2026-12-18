@@ -1,12 +1,6 @@
-import { useRef, useState } from "react";
-import {
-  FileUp,
-  CirclePlay,
-  LockKeyhole,
-  CircleHelp,
-  ChevronDown,
-  LoaderCircle,
-} from "lucide-react";
+import { GoogleButton } from "./google-button";
+import { useRef } from "react";
+import { FileUp, CirclePlay, LockKeyhole, LoaderCircle } from "lucide-react";
 
 function Illustration() {
   return (
@@ -129,7 +123,7 @@ function Illustration() {
       <g filter="url(#shadow)">
         <circle cx="220" cy="153" r="24" fill="#fff" />
         <path
-          d="M211 153h18m-9-9v18"
+          d="m210 153 7 7 13-14"
           stroke="#21887a"
           strokeWidth="4.5"
           strokeLinecap="round"
@@ -176,88 +170,68 @@ export function FileButton({
 }
 export function Welcome({
   accountEmail,
+  admin,
+  login,
   busy,
   importData,
   sample,
 }: {
   busy: boolean;
+  admin: boolean;
+  login: () => void;
   importData: (file: File) => void;
   accountEmail?: string;
   sample: () => void;
 }) {
-  const [dragging, setDragging] = useState(false);
   return (
     <main className="welcome">
       <div className="intro">
-        <section
-          className={"panel import " + (dragging ? "dragging" : "")}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDragging(false);
-            if (!busy && e.dataTransfer.files[0])
-              importData(e.dataTransfer.files[0]);
-          }}
-        >
+        <section className="panel import">
           <Illustration />
-          <h1>단어장 가져오기</h1>
-          {accountEmail && (
-            <p className="accent mt-2 text-sm">{accountEmail}</p>
-          )}
-          <p className="intro-copy">
-            준비한 <strong>voca3000.json</strong> 파일을 선택하고
-            <br />
-            오늘의 영어 학습을 시작하세요.
-          </p>
-          <div className="grid gap-3">
-            <FileButton onFile={importData} busy={busy}>
-              {busy ? (
-                <>
-                  <LoaderCircle className="animate-spin" />
-                  불러오는 중
-                </>
+          <h1>9급 공무원 영어</h1>
+          {accountEmail ? (
+            <>
+              <p className="intro-copy">
+                {admin
+                  ? "모든 회원이 공부할 3,000단어를 등록하세요."
+                  : "관리자가 첫 단어장을 준비하고 있어요."}
+              </p>
+              {admin ? (
+                <FileButton busy={busy} onFile={importData}>
+                  {busy ? (
+                    <LoaderCircle className="animate-spin" />
+                  ) : (
+                    <FileUp />
+                  )}{" "}
+                  JSON 파일로 등록하기
+                </FileButton>
               ) : (
-                <>
-                  <FileUp />
-                  JSON 파일 선택
-                </>
+                <button className="secondary" onClick={() => location.reload()}>
+                  다시 확인하기
+                </button>
               )}
-            </FileButton>
-            <button disabled={busy} className="secondary" onClick={sample}>
-              <CirclePlay />
-              샘플 단어 10개로 체험하기
-            </button>
-          </div>
-          <p className="privacy">
-            <LockKeyhole size={15} />
-            {accountEmail
-              ? "단어장은 이 기기에, 진도는 계정에 저장돼요."
-              : "로그인하면 학습 기록을 동기화할 수 있어요."}
-          </p>
+            </>
+          ) : (
+            <>
+              <p className="intro-copy">
+                하루 <strong>20개</strong>씩, 150일 동안
+                <br />
+                핵심 영단어 3,000개를 익혀요.
+              </p>
+              <div className="grid gap-3">
+                <GoogleButton onClick={login} disabled={busy} primary />
+                <button className="secondary" disabled={busy} onClick={sample}>
+                  <CirclePlay />
+                  샘플 단어 10개로 체험하기
+                </button>
+              </div>
+              <p className="privacy">
+                <LockKeyhole size={15} />
+                로그인하면 내 진도를 이어서 공부할 수 있어요.
+              </p>
+            </>
+          )}
         </section>
-        <details className="help">
-          <summary>
-            <CircleHelp size={17} />
-            단어장 파일은 어떻게 준비하나요?
-            <ChevronDown size={16} />
-          </summary>
-          <ol className="panel list-decimal text-left">
-            <li>
-              PC에서 프로젝트의 변환 스크립트로 원본 PDF를 변환하세요. 실행
-              방법은 README에 있어요.
-            </li>
-            <li>
-              private-output 폴더의 voca3000.json을 휴대폰 파일 앱에 저장하세요.
-            </li>
-            <li>
-              위에서 JSON 파일 선택을 눌러 가져오세요. PDF는 직접 열 수 없어요.
-            </li>
-          </ol>
-        </details>
       </div>
     </main>
   );

@@ -11,6 +11,18 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   try {
     const { db, user } = await identity(req);
+    if (db && user && req.headers.get("x-voca-catalog") === "1") {
+      const { data, error } = await db.rpc("voca_catalog", {
+        p_key: null,
+        p_dataset: null,
+      });
+      if (error || !data) return json({ error: "catalog" }, 502);
+      return json({
+        enabled: true,
+        user,
+        catalog: { ...data, owner: user.id },
+      });
+    }
     return json({ enabled: !!db, user });
   } catch {
     return json({ error: "account_unavailable" }, 503);

@@ -1,4 +1,3 @@
-import { z } from "zod";
 import {
   initial,
   load,
@@ -7,102 +6,269 @@ import {
   type Snapshot,
   type Change,
 } from "./db";
-import { replay, schedule } from "./engine";
-import { emptyProfile } from "./schema";
-import { cloudRecord } from "./cloud-schema";
+import { projectHistory, tally, schedule } from "./engine";
+import { emptyProfile, type Dataset } from "./schema";
+import {
+  cloudRecord,
+  commitSchema,
+  packEvent,
+  pageSchema,
+} from "./cloud-schema";
+import {
+  bookKey,
+  bookLimit,
+  personalBook,
+  sameBook,
+  shelfSchema,
+} from "./books";
 
+import {
+  cacheScope,
+  cachedBook,
+  cacheBook,
+  cachedStudy,
+  cacheStudy,
+  type CacheScope,
+} from "./cloud-cache";
 type Account = { id: string; email: string };
 type Access = { enabled: boolean; user: Account | null };
 export type Library = Access & {
   local: Snapshot;
   state: Snapshot;
   book: string | null;
+  admin: boolean;
+  matchingGuest: boolean;
+  cursor: string;
+  scope: CacheScope | null;
 };
+export type LibraryChange = Change;
 export const emptyLibrary: Library = {
   enabled: false,
   user: null,
   local: initial,
   state: initial,
   book: null,
+  admin: false,
+  matchingGuest: false,
+  cursor: "0",
+  scope: null,
 };
 export class SessionChanged extends Error {}
 export class TooLarge extends Error {}
+export class AdminRequired extends Error {}
+export class BookConflict extends Error {}
+export class BookTooLarge extends Error {}
 export const mutationHeaders = {
   "Content-Type": "application/json",
   "X-Voca-Request": "1",
 };
 
-async function account(): Promise<Access> {
-  const res = await fetch("/api/account", { cache: "no-store" });
+const catalogHeaders = { "X-Voca-Catalog": "1" };
+async function account(): Promise<Access & { catalog?: unknown }> {
+  const res = await fetch("/api/account", {
+    cache: "no-store",
+    headers: catalogHeaders,
+  });
   if (!res.ok) throw new Error("Account unavailable");
   return res.json();
 }
 
-async function bookKey(dataset: NonNullable<Snapshot["dataset"]>) {
-  const bytes = new TextEncoder().encode(
-    JSON.stringify([
-      dataset.schemaVersion,
-      dataset.datasetId,
-      dataset.sourceSha256,
-    ]),
-  );
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest), (n) =>
-    n.toString(16).padStart(2, "0"),
-  ).join("");
+async function payload(owner: string, key: string, secret: string) {
+  const res = await fetch("/api/books?key=" + key, { cache: "no-store" });
+  if (res.status === 401) throw new SessionChanged();
+  if (!res.ok) throw new Error("Book unavailable");
+  const data = await res.json();
+  if (data.owner !== owner) throw new SessionChanged();
+  if (data.secret !== secret) throw new Conflict();
+  return personalBook.parse(data.dataset);
+}
+
+async function changes(library: Library) {
+  const { state, user, book } = library;
+  if (!user || !book) return library;
+  let cursor = library.cursor;
+  let target: string | undefined;
+  let profile = state.profile;
+  let events = state.events;
+  let eventsChanged = false;
+  let parent: string | null = library.cursor;
+  while (true) {
+    const params = new URLSearchParams({ key: book, after: cursor });
+    if (target) params.set("target", target);
+    else if (state.revision) params.set("since", state.revision);
+    const res = await fetch("/api/study?" + params, { cache: "no-store" });
+    if (res.status === 401) throw new SessionChanged();
+    if (res.status === 409) throw new Conflict();
+    if (!res.ok) throw new Error("Sync unavailable");
+    const { owner, state: data } = await res.json();
+    if (owner !== user.id) throw new SessionChanged();
+    if (data?.restart) return null;
+    if (!target && data?.unchanged) return library;
+    if (!data) {
+      if (target || state.revision) throw new Error("Missing cloud profile");
+      return library;
+    }
+    const page = pageSchema.parse(data);
+    if (target && (page.revision !== target || page.replace)) return null;
+    if (!target) {
+      if (!page.profile) throw new Error("Missing profile");
+      profile = page.profile;
+    }
+    if (
+      page.more &&
+      (page.packed.length === 0 ||
+        (!page.replace && BigInt(page.cursor) <= BigInt(cursor)))
+    )
+      throw new Error("Invalid pagination");
+    if (page.replace || page.packed.length) {
+      if (page.replace) parent = null;
+      if (!eventsChanged) events = page.replace ? [] : [...state.events];
+      eventsChanged = true;
+      events.push(...page.packed);
+    }
+    cursor = page.cursor;
+    target = page.revision;
+    if (!page.more) break;
+  }
+  // Validate the merged log, not individual pages: sessions can span several pages.
+  const record = cloudRecord.parse({ events, profile });
+  const next = {
+    ...state,
+    ...record,
+    revision: target,
+    ...(eventsChanged ? projectHistory(record.events) : {}),
+  };
+  await cacheStudy(library.scope, next, cursor, parent);
+  return { ...library, state: next, cursor };
 }
 
 export async function refresh(library: Library): Promise<Library> {
-  const { state, user, book } = library;
-  if (!user || !book) return library;
-  const params = new URLSearchParams({ key: book });
-  if (state.revision) params.set("since", state.revision);
-  const res = await fetch("/api/study?" + params, { cache: "no-store" });
-  if (res.status === 401) throw new SessionChanged();
-  if (!res.ok) throw new Error("Sync unavailable");
-  const { owner, state: data } = await res.json();
-  if (owner !== user.id) throw new SessionChanged();
-  if (data?.unchanged) return library;
-  if (!data) {
-    if (state.revision) throw new Error("Missing cloud profile");
-    return library;
+  // A simultaneous edit invalidates a multi-page snapshot. Retry from the
+  // original verified checkpoint; never publish half of a restored history.
+  for (let i = 0; i < 3; i++) {
+    const next = await changes(library);
+    if (next) return next;
   }
-  const revision = z.uuid().parse(data.revision);
-  const { events, profile } = cloudRecord.parse(data);
-  return {
-    ...library,
-    state: { ...state, revision, profile, events, progress: replay(events) },
-  };
+  throw new Conflict();
 }
 
-async function selectBook(access: Access, local: Snapshot): Promise<Library> {
-  const dataset = local.dataset;
-  if (!access.user || !dataset || dataset.datasetId === "sample")
-    return { ...access, local, state: local, book: null };
-  const book = await bookKey(dataset);
-  const state = { ...initial, dataset, profile: emptyProfile() };
-  return refresh({ ...access, local, state, book });
+export async function syncBooks(
+  library: Library,
+  selection?: { dataset: Dataset },
+  supplied?: unknown,
+): Promise<Library> {
+  const { user, book, local } = library;
+  if (!user) throw new SessionChanged();
+  let catalog = supplied;
+  if (!catalog) {
+    if (selection && !library.admin) throw new AdminRequired();
+    const body = selection && JSON.stringify({ ...selection, owner: user.id });
+    if (body && new TextEncoder().encode(body).length > bookLimit)
+      throw new BookTooLarge();
+    const res = await fetch(
+      "/api/books",
+      body
+        ? {
+            method: "POST",
+            headers: { ...catalogHeaders, ...mutationHeaders },
+            body,
+          }
+        : { cache: "no-store", headers: catalogHeaders },
+    );
+    if (res.status === 401) throw new SessionChanged();
+    if (res.status === 403) throw new AdminRequired();
+    if (res.status === 409) throw new BookConflict();
+    if (res.status === 413) throw new BookTooLarge();
+    if (!res.ok) throw new Error("Books unavailable");
+    catalog = await res.json();
+  }
+  const shelf = shelfSchema.parse(catalog);
+  if (shelf.owner !== user.id) throw new SessionChanged();
+  const { active, secret, revision, admin } = shelf;
+  if (!active) {
+    if (selection || book) throw new Error("Missing course");
+    return { ...library, admin };
+  }
+  if (!secret || !shelf.title) throw new Error("Invalid course");
+  const scope = await cacheScope(user.id, active, secret);
+  if (active === book && scope && scope.version === library.scope?.version) {
+    const current = { ...library, admin };
+    return revision === (library.state.revision || null)
+      ? current
+      : refresh(current);
+  }
+
+  const uploaded = selection?.dataset;
+  const [stored, study] = await Promise.all([
+    uploaded ? null : cachedBook(scope, active),
+    revision ? cachedStudy(scope) : null,
+  ]);
+  const dataset =
+    uploaded ?? stored ?? (await payload(user.id, active, secret));
+  if ((await bookKey(dataset)) !== active) throw new Error("Wrong book");
+  if (!stored) await cacheBook(scope, dataset);
+  const matchingGuest =
+    sameBook(local.dataset, dataset) &&
+    JSON.stringify(local.dataset?.words) === JSON.stringify(dataset.words);
+  const state: Snapshot = study
+    ? {
+        dataset,
+        revision: study.revision,
+        profile: study.profile,
+        events: study.events,
+        ...projectHistory(study.events),
+      }
+    : { ...initial, dataset, profile: emptyProfile() };
+  const next = {
+    ...library,
+    scope,
+    admin,
+    matchingGuest,
+    book: active,
+    state,
+    cursor: study?.cursor ?? "0",
+  };
+  return revision === (state.revision || null) ? next : refresh(next);
 }
 
 export async function openLibrary() {
-  const [access, local] = await Promise.all([account(), load()]);
-  return selectBook(access, local);
+  const [{ catalog, ...access }, guest] = await Promise.all([
+    account(),
+    load().catch(() => null),
+  ]);
+  const local = guest ?? initial;
+  const library = { ...emptyLibrary, ...access, local };
+  if (!access.user) {
+    // A legacy personal import can still be migrated when it matches the
+    // published course. Guest mode exposes only the separate demo.
+    const state = await load("demo").catch(() => initial);
+    return { ...library, state };
+  }
+  return syncBooks(library, undefined, catalog);
 }
 
 export async function saveLibrary(
   library: Library,
-  change: Change,
+  change: LibraryChange,
 ): Promise<Library> {
-  const { state, local, user, book, enabled } = library;
-  if (change.kind === "activate" || !user || !book) {
-    const updated = await persist(local, change);
-    return selectBook({ enabled, user }, updated);
+  const { state, user, book } = library;
+  if (
+    change.kind === "activate" &&
+    change.dataset &&
+    change.dataset.datasetId !== "sample"
+  ) {
+    if (!user || !library.admin) throw new AdminRequired();
+    return syncBooks(library, { dataset: change.dataset });
   }
+  if (!user) return { ...library, state: await persist(state, change, "demo") };
+  if (!book || change.kind === "activate") throw new SessionChanged();
   const res = await fetch("/api/study", {
     method: "PUT",
     headers: mutationHeaders,
     body: JSON.stringify({
-      ...change,
+      ...(change.kind === "replace"
+        ? { ...change, events: change.events.map(packEvent) }
+        : change),
       key: book,
       owner: user.id,
       revision: state.revision || null,
@@ -112,18 +278,26 @@ export async function saveLibrary(
   if (res.status === 409) throw new Conflict();
   if (res.status === 413) throw new TooLarge();
   if (!res.ok) throw new Error("Sync failed");
-  const revision = z.uuid().parse((await res.json()).revision);
+  const { revision, cursor } = commitSchema.parse(await res.json());
   const next = { ...state, profile: change.profile, revision };
   if (change.kind === "replace") {
     next.events = change.events;
-    next.progress = replay(change.events);
+    Object.assign(next, projectHistory(change.events));
   } else if (change.event) {
     const e = change.event;
     next.events = [...state.events, e];
+    next.daily = { ...state.daily };
+    tally(next.daily, e, !state.progress[e.wordId]);
     next.progress = {
       ...state.progress,
       [e.wordId]: schedule(state.progress[e.wordId], e),
     };
   }
-  return { ...library, state: next };
+  await cacheStudy(
+    library.scope,
+    next,
+    cursor,
+    change.kind === "replace" ? null : library.cursor,
+  );
+  return { ...library, state: next, cursor };
 }

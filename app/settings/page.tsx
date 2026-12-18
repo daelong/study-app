@@ -2,7 +2,6 @@
 import {
   SlidersHorizontal,
   Database,
-  FileUp,
   FileDown,
   ArchiveRestore,
   Download,
@@ -44,7 +43,6 @@ export default function Preferences() {
     notice,
     busy,
     save,
-    importData,
     leave,
   } = useApp();
   const { settings } = profile;
@@ -85,7 +83,7 @@ export default function Preferences() {
         data.datasetId !== dataset.datasetId ||
         data.sourceSha256 !== dataset.sourceSha256
       ) {
-        notice("다른 단어장의 백업이에요. 해당 단어장을 먼저 가져오세요.");
+        notice("현재 단어장과 다른 판본의 백업이에요.");
         return;
       }
       if (
@@ -213,12 +211,7 @@ export default function Preferences() {
           데이터 관리
         </h2>
         <div className="mt-3">
-          <FileButton onFile={importData} busy={busy} className="action">
-            <FileUp />
-            단어장 가져오기
-            <ChevronRight />
-          </FileButton>
-          {!sample && (
+          {!sample && account.library.admin && (
             <button
               className="action"
               onClick={() => download("voca3000.json", dataset)}
@@ -246,8 +239,8 @@ export default function Preferences() {
         </div>
         <p className="muted text-sm mt-3">
           {account.library.book
-            ? "단어장 파일은 이 브라우저에만 있어요. 기기를 바꿀 때 단어장을 따로 가져오세요. 백업 복원과 진도 초기화는 모든 기기에 반영돼요."
-            : "이 브라우저의 데이터를 지우면 기록도 사라져요. 기기를 바꾸기 전에 단어장과 진도를 각각 저장하고 새 기기에서 단어장부터 가져오세요."}
+            ? "백업과 초기화는 내 진도에만 적용돼요. 변경 내용은 같은 계정의 모든 기기에 반영돼요."
+            : "샘플 기록은 이 브라우저에만 저장돼요."}
         </p>
         {sample && (
           <button className="textbtn" onClick={leave}>

@@ -16,7 +16,17 @@ import { useState } from "react";
 import { ratingLabels } from "@/lib/schema";
 
 export default function Home() {
-  const { dataset, profile, progress, stats, today, start, events } = useApp();
+  const {
+    dataset,
+    profile,
+    progress,
+    stats,
+    today,
+    start,
+    events,
+    account,
+    daily,
+  } = useApp();
   const { words } = dataset;
   const goal = Math.min(profile.settings.goal, words.length);
   const fresh = newQueue(words, progress, profile.settings, stats.fresh);
@@ -28,16 +38,6 @@ export default function Home() {
   const next = words[Number(current?.queue[current.cursor] ?? fresh[0]) - 1];
   const [history, showHistory] = useState(false);
   const percent = Math.min(100, Math.round((stats.fresh / goal) * 100));
-  const daily = new Map<string, { fresh: number; reviews: number }>();
-  const seen = new Set<string>();
-  for (const event of events) {
-    const item = daily.get(event.studyDate) ?? { fresh: 0, reviews: 0 };
-    if (!seen.has(event.wordId)) {
-      item.fresh++;
-      seen.add(event.wordId);
-    } else item.reviews++;
-    daily.set(event.studyDate, item);
-  }
   const date = new Date(today + "T00:00Z");
   const allDone = stats.total === words.length;
   const last = profile.sessions.new;
@@ -50,6 +50,13 @@ export default function Home() {
           {"일월화수목금토"[date.getUTCDay()]}요일
         </span>
       </div>
+      {account.library.book && (
+        <Link href="/settings" className="current-book">
+          <BookOpen size={16} />
+          <span className="truncate">9급 공무원 영어 · 3,000단어</span>
+          <ChevronRight size={16} />
+        </Link>
+      )}
       <section className="hero panel">
         <div className="row">
           <div>
@@ -164,7 +171,7 @@ export default function Home() {
         <div className="week">
           {Array.from({ length: 7 }, (_, i) => {
             const d = addDays(today, i - 6),
-              item = daily.get(d);
+              item = daily[d];
             return (
               <div key={d} aria-label={d + (item ? " 학습" : " 미학습")}>
                 <small>{"일월화수목금토"[new Date(d).getUTCDay()]}</small>
@@ -178,12 +185,12 @@ export default function Home() {
       </section>
       {history && (
         <Modal title="날짜별 학습 기록" onClose={() => showHistory(false)}>
-          {!daily.size ? (
+          {!Object.keys(daily).length ? (
             <p className="empty">
               <BookOpen />첫 평가 후 여기에 기록이 쌓여요.
             </p>
           ) : (
-            Array.from(daily)
+            Object.entries(daily)
               .sort(([a], [b]) => b.localeCompare(a))
               .map(([date, d]) => (
                 <div key={date} className="line row">

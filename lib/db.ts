@@ -5,7 +5,13 @@ import {
   type Dataset,
   type Profile,
 } from "./schema";
-import { replay, schedule, type ProgressMap } from "./engine";
+import {
+  projectHistory,
+  tally,
+  schedule,
+  type ProgressMap,
+  type DailyStats,
+} from "./engine";
 
 interface Storage extends DBSchema {
   meta: { key: string; value: { key: string | null; revision: string } };
@@ -31,6 +37,7 @@ export type Snapshot = {
   profile: Profile;
   events: ReviewEvent[];
   progress: ProgressMap;
+  daily: DailyStats;
 };
 export const initial: Snapshot = {
   revision: "",
@@ -38,17 +45,18 @@ export const initial: Snapshot = {
   profile: emptyProfile(),
   events: [],
   progress: {},
+  daily: {},
 };
 export class Conflict extends Error {}
 export function uid() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
-export async function load(): Promise<Snapshot> {
+export async function load(slot = "active"): Promise<Snapshot> {
   const db = await connect();
   try {
     const tx = db.transaction(["meta", "datasets", "profiles", "events"]);
-    const meta = await tx.objectStore("meta").get("active");
+    const meta = await tx.objectStore("meta").get(slot);
     const key = meta?.key;
     if (!key) return { ...initial, revision: meta?.revision ?? "" };
     const [dataset, profile, events] = await Promise.all([
@@ -62,7 +70,7 @@ export async function load(): Promise<Snapshot> {
       dataset,
       profile,
       events,
-      progress: replay(events),
+      ...projectHistory(events),
     };
   } finally {
     db.close();
@@ -81,6 +89,7 @@ export type Change =
 export async function persist(
   state: Snapshot,
   change: Change,
+  slot = "active",
 ): Promise<Snapshot> {
   const db = await connect();
   try {
@@ -93,25 +102,29 @@ export async function persist(
       const meta = tx.objectStore("meta"),
         profiles = tx.objectStore("profiles"),
         log = tx.objectStore("events");
-      const current = await meta.get("active");
+      const current = await meta.get(slot);
       if ((current?.revision ?? "") !== state.revision) throw new Conflict();
       const revision = uid();
       const dataset =
         change.kind === "activate" ? change.dataset : state.dataset;
       const key = dataset
-        ? dataset.datasetId + "@" + dataset.sourceSha256
+        ? (slot === "active" ? "" : slot + "/") +
+          dataset.datasetId +
+          "@" +
+          dataset.sourceSha256
         : null;
-      let { profile, events, progress } = state;
+      let { profile, events, progress, daily } = state;
       if (!key || !dataset) {
         profile = emptyProfile();
         events = [];
         progress = {};
+        daily = {};
       } else if (change.kind === "activate") {
         const existing = await profiles.get(key);
         profile = existing ?? emptyProfile();
         if (!existing && change.theme) profile.settings.theme = change.theme;
         events = await log.getAll(range(key));
-        progress = replay(events);
+        ({ progress, daily } = projectHistory(events));
         await Promise.all([
           tx.objectStore("datasets").put(dataset, key),
           profiles.put(profile, key),
@@ -120,13 +133,15 @@ export async function persist(
         profile = change.profile;
         if (change.kind === "replace") {
           events = change.events;
-          progress = replay(events);
+          ({ progress, daily } = projectHistory(events));
           await log.delete(range(key));
           await Promise.all(events.map((e, i) => log.add(e, [key, i])));
         } else if (change.event) {
           const e = change.event;
           await log.add(e, [key, events.length]);
           events = [...events, e];
+          daily = { ...daily };
+          tally(daily, e, !progress[e.wordId]);
           progress = {
             ...progress,
             [e.wordId]: schedule(progress[e.wordId], e),
@@ -134,9 +149,9 @@ export async function persist(
         }
         await profiles.put(profile, key);
       }
-      await meta.put({ revision, key }, "active");
+      await meta.put({ revision, key }, slot);
       await tx.done;
-      return { dataset, profile, events, progress, revision };
+      return { dataset, profile, events, progress, daily, revision };
     } catch (error) {
       // Explicit abort also covers a synchronous error after an event was enqueued.
       try {

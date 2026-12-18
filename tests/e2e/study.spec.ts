@@ -107,7 +107,11 @@ test("ten sample cards: hide, swipe, navigate, resume, deduplicate and retry", a
 });
 test("mobile and desktop layout", async ({ page, browserName }) => {
   await page.goto("/");
-  await expect(button(page, "JSON 파일 선택")).toBeVisible();
+  await expect(button(page, "Google로 로그인")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "9급 공무원 영어" }),
+  ).toBeVisible();
+  await expect(page.locator("input[type=file]")).toHaveCount(0);
   for (const [width, height] of [
     [360, 740],
     [390, 844],

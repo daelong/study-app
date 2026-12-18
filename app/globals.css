@@ -355,8 +355,18 @@ nav svg {
     0 3px 9px #1f434f03;
   border-radius: 24px;
 }
-.dragging {
-  outline: 2px dashed var(--accent);
+.google.primary svg {
+  padding: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: white;
+}
+.privacy {
+  word-break: keep-all;
+}
+.privacy svg {
+  flex-shrink: 0;
 }
 .art {
   display: block;
@@ -1241,6 +1251,67 @@ body:has(dialog[open]) {
 .account .action {
   color: var(--accent);
   min-height: 46px;
+}
+.current-book,
+.book-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 13px;
+  font-size: 15px;
+  border-radius: 12px;
+  text-align: left;
+  font-weight: 550;
+}
+.book-list {
+  padding: 4px 0 13px;
+  border-block: 1px solid var(--line);
+  margin-bottom: 6px;
+}
+.book-list .row {
+  margin-bottom: 4px;
+}
+.book-list h3 {
+  justify-content: flex-start;
+  color: var(--sub);
+  font-size: 14px;
+  font-weight: 650;
+}
+.book-list .textbtn {
+  min-height: 44px;
+  color: var(--accent);
+  gap: 4px;
+}
+.book-list .textbtn svg {
+  order: 0;
+}
+.current-book,
+.book-item[aria-current] {
+  background: var(--mint);
+  color: var(--accent);
+  opacity: 1;
+}
+.current-book svg {
+  flex-shrink: 0;
+}
+.current-book svg:last-child {
+  margin-left: auto;
+}
+.book-item {
+  justify-content: space-between;
+  min-height: 52px;
+}
+.book-item .inline {
+  font-size: 13px;
+  gap: 4px;
+}
+.book-item + .book-item {
+  margin-top: 4px;
+}
+.book-item:enabled:hover {
+  background: var(--fill);
 }
 @media (max-width: 800px) {
   .top-inner:has(nav) .top-actions {

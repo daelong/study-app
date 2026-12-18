@@ -3,7 +3,7 @@ import "pretendard/dist/web/variable/pretendardvariable.css";
 import "./globals.css";
 import { Shell } from "@/components/shell";
 export const metadata: Metadata = {
-  title: "VOCA 3000 · 영어 단어 학습",
+  title: "VOCA 3000 · 9급 공무원 영어",
   description: "매일 조금씩, 카드로 익히는 공무원 영어 단어장",
 };
 export const viewport: Viewport = {

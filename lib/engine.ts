@@ -58,10 +58,25 @@ export function schedule(
   };
 }
 export function replay(events: ReviewEvent[]) {
-  const map: ProgressMap = {};
-  for (const event of events)
-    map[event.wordId] = schedule(map[event.wordId], event);
-  return map;
+  return projectHistory(events).progress;
+}
+export type DailyStats = Record<string, { fresh: number; reviews: number }>;
+export function tally(previous: DailyStats, e: ReviewEvent, fresh: boolean) {
+  const day = previous[e.studyDate] ?? { fresh: 0, reviews: 0 };
+  previous[e.studyDate] = {
+    fresh: day.fresh + Number(fresh),
+    reviews: day.reviews + Number(!fresh),
+  };
+}
+export function projectHistory(events: ReviewEvent[]) {
+  const progress: ProgressMap = {},
+    daily: DailyStats = {};
+  for (const event of events) {
+    const prior = progress[event.wordId];
+    tally(daily, event, !prior);
+    progress[event.wordId] = schedule(prior, event);
+  }
+  return { progress, daily };
 }
 export function summary(
   progress: ProgressMap,

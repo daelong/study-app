@@ -1,7 +1,8 @@
 // Test-only HTTP double for the external OAuth redirect, Auth and PostgREST.
 // Uses the real SSR SDK, Next handlers, cookies and PKCE challenge.
 import { createServer } from "node:http";
-import { randomUUID, createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { randomUUID, createHash, randomBytes } from "node:crypto";
 
 const account = {
   id: randomUUID(),
@@ -12,8 +13,8 @@ const account = {
   created_at: new Date().toISOString(),
 };
 const challenges = new Map(),
-  records = new Map(),
-  tokens = new Set();
+  libraries = new Map(),
+  tokens = new Map();
 createServer(async (req, res) => {
   const { pathname, searchParams: q } = new URL(
     req.url,
@@ -34,16 +35,22 @@ createServer(async (req, res) => {
       redirect !== "http://127.0.0.1:3168/auth/callback"
     )
       return send({}, 400);
-    challenges.set(code, q.get("code_challenge"));
+    challenges.set(code, {
+      challenge: q.get("code_challenge"),
+      owner: q.get("test_user") || account.id,
+      course: q.get("test_course") || q.get("test_user") || account.id,
+    });
     res.writeHead(302, { location: redirect + "?code=" + code });
     res.end();
     return;
   }
   let raw = "";
+  // A TCP chunk can end in the middle of a Korean UTF-8 character.
+  req.setEncoding("utf8");
   for await (const chunk of req) raw += chunk;
   const body = raw ? JSON.parse(raw) : {};
   if (pathname === "/auth/v1/token") {
-    const challenge = challenges.get(body.auth_code);
+    const { challenge, owner, course } = challenges.get(body.auth_code) ?? {};
     challenges.delete(body.auth_code);
     if (
       !challenge ||
@@ -52,42 +59,105 @@ createServer(async (req, res) => {
     )
       return send({ error: "bad_code" }, 400);
     const token = randomUUID();
-    tokens.add(token);
+    const user = { ...account, id: owner };
+    tokens.set(token, { user, course });
     return send({
       access_token: token,
       token_type: "bearer",
       expires_in: 3600,
       refresh_token: randomUUID(),
-      user: account,
+      user,
     });
   }
   const token = req.headers.authorization?.slice(7);
   if (!tokens.has(token)) return send({ error: "unauthorized" }, 401);
-  if (pathname === "/auth/v1/user") return send(account);
+  const { user, course } = tokens.get(token);
+  if (pathname === "/auth/v1/user") return send(user);
   if (pathname === "/auth/v1/logout") {
     tokens.delete(token);
     return send({});
   }
   const key = body.p_key;
+  // Each test gets its own isolated instance of the single grade 9 course.
+  if (!libraries.has(course))
+    libraries.set(course, {
+      books: new Map(),
+      active: null,
+      learners: new Map(),
+    });
+  const library = libraries.get(course),
+    admin = user.id === course;
+  if (!library.learners.has(user.id))
+    library.learners.set(user.id, {
+      records: new Map(),
+      secrets: new Map(),
+      seq: 0,
+    });
+  const learner = library.learners.get(user.id);
+  const { records, secrets } = learner;
+  const { books } = library;
+  const catalog = () => {
+    const active = library.active;
+    if (active && !secrets.has(active))
+      secrets.set(active, randomBytes(32).toString("hex"));
+    return {
+      admin,
+      course: "grade9",
+      active,
+      title: books.get(active)?.title ?? null,
+      secret: secrets.get(active) ?? null,
+      revision: records.get(active)?.revision ?? null,
+    };
+  };
+  if (pathname === "/rest/v1/rpc/voca_course_book")
+    return key && key === library.active
+      ? send({ ...catalog(), dataset: books.get(key) })
+      : send({ code: "PT404" }, 404);
+  if (pathname === "/rest/v1/rpc/voca_catalog") {
+    if (!key && !body.p_dataset) return send(catalog());
+    if (!admin) return send({ code: "42501" }, 403);
+    if (books.has(key) && !isDeepStrictEqual(books.get(key), body.p_dataset))
+      return send({ code: "PT409" }, 409);
+    books.set(key, body.p_dataset);
+    library.active = key;
+    return send(catalog());
+  }
+  if (key !== library.active) return send({ code: "PT409" }, 409);
   const existing = records.get(key);
-  if (pathname === "/rest/v1/rpc/read_voca_study")
-    return send(
-      existing?.revision === body.p_since
-        ? { unchanged: true }
-        : (existing ?? null),
-    );
-  if (pathname === "/rest/v1/rpc/save_voca_study") {
+  if (pathname === "/rest/v1/rpc/voca_changes") {
+    if (!existing) return send(null);
+    if (body.p_target && existing.revision !== body.p_target)
+      return send({ restart: true });
+    if (existing.revision === body.p_since) return send({ unchanged: true });
+    const start = existing.ids.indexOf(body.p_after) + 1;
+    const end = Math.min(start + 500, existing.events.length);
+    return send({
+      revision: existing.revision,
+      profile: body.p_target ? null : existing.profile,
+      cursor: existing.ids[end - 1] ?? "0",
+      replace: start === 0,
+      more: end < existing.events.length,
+      packed: existing.events.slice(start, end),
+    });
+  }
+  if (pathname === "/rest/v1/rpc/commit_voca_study") {
+    if (!books.has(key)) return send({ code: "23503" }, 409);
     if ((existing?.revision ?? null) !== body.p_expected)
       return send({ code: "PT409" }, 409);
     const revision = randomUUID();
+    const ids = [
+      ...(body.p_replace ? [] : (existing?.ids ?? [])),
+      ...body.p_events.map(() => String((learner.seq += 3))),
+    ];
     records.set(key, {
       revision,
+      ids,
       profile: body.p_profile,
       events: body.p_replace
         ? body.p_events
         : [...(existing?.events ?? []), ...body.p_events],
     });
-    return send(revision);
+    return send({ revision, cursor: ids.at(-1) ?? "0" });
   }
   send({ error: "unexpected request" }, 404);
 }).listen(3169, "127.0.0.1");

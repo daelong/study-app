@@ -1,8 +1,17 @@
 import { z } from "zod";
-import { eventSchema, profileSchema } from "./schema";
+import { eventSchema, profileSchema, type ReviewEvent } from "./schema";
 import { readBackup, studyDate } from "./engine";
 
 export const keySchema = z.string().regex(/^[0-9a-f]{64}$/);
+// SQL identity is bigint. Keep it lossless even after Number.MAX_SAFE_INTEGER.
+export const cursorSchema = z
+  .string()
+  .regex(/^(0|[1-9][0-9]{0,18})$/)
+  .refine((s) => s.length < 19 || s <= "9223372036854775807");
+export const commitSchema = z.object({
+  revision: z.uuid(),
+  cursor: cursorSchema,
+});
 const sessionId = /^[0-9a-f]{32}$/;
 const recordProfile = profileSchema.refine(
   (p) =>
@@ -17,6 +26,40 @@ const recordEvent = eventSchema.refine(
     e.id === e.sessionId + ":" + e.wordId &&
     e.studyDate === studyDate(Date.parse(e.reviewedAt)),
 );
+const grades = ["again", "hard", "good"] as const;
+const packedEvent = z.tuple([
+  z.string().regex(sessionId),
+  z.int().min(1).max(3000),
+  z.int().min(0).max(2),
+  z.int().min(-62135596800000).max(253402268399999),
+]);
+export function packEvent(e: ReviewEvent): z.infer<typeof packedEvent> {
+  return [
+    e.sessionId,
+    Number(e.wordId),
+    grades.indexOf(e.rating),
+    Date.parse(e.reviewedAt),
+  ];
+}
+export const unpackEvent = packedEvent
+  .transform(([sessionId, num, grade, ms]) => {
+    const wordId = String(num).padStart(4, "0");
+    return {
+      id: sessionId + ":" + wordId,
+      wordId,
+      sessionId,
+      rating: grades[grade],
+      studyDate: studyDate(ms),
+      reviewedAt: new Date(ms).toISOString(),
+    };
+  })
+  .pipe(recordEvent);
+export const pageSchema = commitSchema.extend({
+  profile: recordProfile.nullable(),
+  replace: z.boolean(),
+  more: z.boolean(),
+  packed: z.array(unpackEvent).max(500),
+});
 export const cloudRecord = z
   .object({ profile: recordProfile, events: z.array(recordEvent) })
   .refine((data) => {
@@ -49,7 +92,7 @@ export const writeSchema = z
     z.strictObject({
       ...base,
       kind: z.literal("replace"),
-      events: z.array(recordEvent),
+      events: z.array(z.union([unpackEvent, recordEvent])).max(100000),
     }),
   ])
   .refine((write) => {

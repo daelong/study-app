@@ -19,16 +19,23 @@ import {
   type Mode,
   type Profile,
 } from "@/lib/schema";
-import { Conflict, uid, type Change } from "@/lib/db";
+import { Conflict, uid } from "@/lib/db";
+import { sameBook } from "@/lib/books";
 import {
   emptyLibrary,
   openLibrary,
   saveLibrary,
   refresh,
+  syncBooks,
+  AdminRequired,
+  BookConflict,
+  BookTooLarge,
+  type LibraryChange,
   SessionChanged,
   TooLarge,
 } from "@/lib/cloud";
-import { GoogleButton, useAccountActions } from "./account";
+import { GoogleButton } from "./google-button";
+import { useAccountActions } from "./account";
 import { studyDate, summary, openSession, replaceSession } from "@/lib/engine";
 import { demo } from "@/lib/demo";
 import { App } from "./context";
@@ -153,7 +160,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     }
   }, [message]);
   const save = useCallback(
-    async (change: Change) => {
+    async (change: LibraryChange) => {
       if (lock.current) return false;
       lock.current = true;
       setBusy(true);
@@ -174,6 +181,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
           }
         } else if (error instanceof SessionChanged) {
           location.reload();
+        } else if (error instanceof AdminRequired) {
+          notice("관리자만 공용 단어장을 등록할 수 있어요.");
+          setLibrary({ ...library, admin: false });
+        } else if (error instanceof BookConflict) {
+          notice(
+            "같은 식별자로 등록한 단어장과 내용이 달라요. 기존 단어장과 진도는 유지했어요.",
+          );
+        } else if (error instanceof BookTooLarge) {
+          notice("등록할 단어장이 너무 커요. 4MB 이하의 JSON을 선택해 주세요.");
         } else if (error instanceof TooLarge) {
           notice(
             "백업이 너무 커서 복원할 수 없어요. 4MB 이하 파일을 선택해 주세요.",
@@ -198,27 +214,30 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
   const checkCloud = useCallback(
     async (manual = false) => {
-      if (lock.current || !book || document.hidden) return;
+      if (lock.current || !user || document.hidden) return;
       try {
-        const updated = await refresh(library);
+        // Never replace the current deck under a card the learner is rating.
+        const updated =
+          manual || !book ? await syncBooks(library) : await refresh(library);
         if (updated !== library) {
           setLibrary((current) =>
             current === library && !lock.current ? updated : current,
           );
         }
-        if (manual) notice("계정의 최신 기록을 확인했어요.");
+        if (manual) notice("9급 공무원 과정과 내 진도를 확인했어요.");
       } catch (error) {
-        if (error instanceof SessionChanged) location.reload();
+        if (error instanceof SessionChanged || error instanceof Conflict)
+          location.reload();
         else notice("동기화에 실패했어요. 네트워크 연결을 확인해 주세요.");
       }
     },
-    [book, library],
+    [book, library, user],
   );
   useEffect(() => {
     if (!ready || !library.enabled) return;
     function check() {
       if (document.hidden) return;
-      if (book) {
+      if (user && (book || !dataset)) {
         void checkCloud();
         return;
       }
@@ -232,12 +251,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
         .catch(() => {});
     }
     window.addEventListener("focus", check);
-    const timer = book ? setInterval(check, 60000) : undefined;
+    const timer = user ? setInterval(check, 60000) : undefined;
     return () => {
       clearInterval(timer);
       window.removeEventListener("focus", check);
     };
-  }, [book, checkCloud, library.enabled, ready, user]);
+  }, [book, checkCloud, library.enabled, ready, user, dataset]);
 
   const edit = (value: Profile) => save({ kind: "edit", profile: value });
   const start = async (mode: Mode, queue: string[]) => {
@@ -253,11 +272,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
     if (await save({ kind: "activate", dataset: data, theme: selectedTheme })) {
       setColor(selectedTheme);
       router.replace("/");
-      notice("");
+      notice(
+        user && data && data.datasetId !== "sample"
+          ? "9급 공무원 과정에 단어장을 등록했어요."
+          : "",
+      );
     }
   }
   const importData = async (file: File) => {
-    if (lock.current) return;
+    if (lock.current || !library.admin) return;
     setBusy(true);
     try {
       if (
@@ -273,18 +296,20 @@ export function Shell({ children }: { children: React.ReactNode }) {
         return;
       }
       const parsed = datasetSchema.safeParse(raw);
-      if (!parsed.success || parsed.data.datasetId === "sample") {
+      if (
+        !parsed.success ||
+        parsed.data.datasetId === "sample" ||
+        (user && parsed.data.title.length > 300)
+      ) {
         notice(
           "단어장 형식이 맞지 않아요. 150 DAY, 3,000개가 검증된 JSON을 선택해 주세요.",
         );
         return;
       }
       if (
-        dataset &&
-        (dataset.datasetId !== parsed.data.datasetId ||
-          dataset.sourceSha256 !== parsed.data.sourceSha256) &&
+        (!dataset || !sameBook(dataset, parsed.data)) &&
         !confirm(
-          "다른 단어장으로 전환할까요? 기존 기록은 따로 보관되고 자동으로 합쳐지지 않아요.",
+          `‘${parsed.data.title}’을 9급 공무원 과정에 등록할까요? 모든 로그인 회원에게 적용됩니다. 판본이 바뀌면 새 진도로 시작하며 이전 판본의 기록은 보관돼요.`,
         )
       )
         return;
@@ -394,15 +419,22 @@ export function Shell({ children }: { children: React.ReactNode }) {
       ) : !dataset ? (
         <Welcome
           accountEmail={user?.email}
+          admin={library.admin}
+          login={() => auth("google")}
           busy={busy}
           importData={importData}
           sample={() => activate(demo)}
         />
       ) : (
         <App.Provider
+          key={book ?? "local"}
           value={{
             ...state,
-            account: { library, auth, refreshCloud: () => checkCloud(true) },
+            account: {
+              library,
+              auth,
+              refreshCloud: () => checkCloud(true),
+            },
             dataset,
             today,
             stats,
@@ -424,6 +456,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             </div>
           )}
           {book &&
+            library.matchingGuest &&
             !state.revision &&
             path === "/" &&
             (library.local.events.length > 0 ||
