@@ -164,7 +164,37 @@ test("mobile and desktop layout", async ({ page, browserName }) => {
   await shot(page, browserName + "dark");
   await page.getByRole("link", { name: "단어장", exact: true }).click();
   await expect(page.locator(".listing")).toBeVisible();
-  await shot(page, browserName + "days");
+  await expect(page.locator(".entry")).toHaveCount(10);
+  await expect(page.getByRole("combobox")).toHaveCount(0);
+  await expect(page.locator(".filters button")).toHaveText([
+    "전체",
+    "미학습",
+    "학습 중",
+    "애매함",
+    "즐겨찾기",
+  ]);
+  for (const size of [320, 360, 390, 1280]) {
+    await page.setViewportSize({ width: size, height: 844 });
+    await width(page);
+    const tops = await page
+      .locator(".filters button")
+      .evaluateAll((buttons) =>
+        buttons.map((el) => el.getBoundingClientRect().top),
+      );
+    expect(new Set(tops).size).toBe(1);
+    if (process.env.CAPTURE && (size === 360 || size === 1280))
+      await page.screenshot({
+        path: "tmp/" + browserName + "words" + size + ".png",
+        animations: "disabled",
+      });
+  }
+  await button(page, "애매함").click();
+  await expect(
+    page.getByText("조건에 맞는 단어가 없어요.", { exact: false }),
+  ).toBeVisible();
+  await button(page, "조건 지우기").click();
+  await expect(button(page, "전체")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".entry")).toHaveCount(10);
 });
 
 test("a failed write cannot advance a card or partially commit an event", async ({

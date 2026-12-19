@@ -141,16 +141,26 @@ test("admin course import, real cards, reimport, invalid import, backup and reco
   expect(requests).toEqual([]);
 });
 
-test("search, normalized Korean, pagination, selected DAY, word detail and phrases", async ({
+test("all-day search, normalized Korean, pagination, separate DAY practice and word detail", async ({
   page,
   browserName,
 }) => {
   const data: Dataset = JSON.parse(readFileSync(local, "utf8"));
   await start(page);
   await nav(page, "단어장");
-  await expect(page.locator(".day")).toHaveCount(20);
+  await expect(page.getByRole("combobox")).toHaveCount(0);
+  await expect(page.locator(".filters button")).toHaveText([
+    "전체",
+    "미학습",
+    "학습 중",
+    "애매함",
+    "즐겨찾기",
+  ]);
+  await expect(page.getByText("단어 3,000개")).toBeVisible();
+  await expect(page.locator(".entry")).toHaveCount(20);
+  await expect(page.locator(".entry").first()).toContainText("0001");
   await button(page, "다음").click();
-  await expect(page.locator(".day").first()).toContainText("DAY 021");
+  await expect(page.locator(".entry").first()).toContainText("0021");
   const search = page.getByRole("searchbox");
   await search.fill(data.words[0].meaningsKo[0].normalize("NFD"));
   await expect(page.locator(".entry").first()).toContainText(
@@ -168,7 +178,10 @@ test("search, normalized Korean, pagination, selected DAY, word detail and phras
   await expect(page.locator(".entry")).toHaveCount(1);
   await button(page, "미학습").click();
   await expect(page.locator(".entry")).toHaveCount(20);
-  await page.getByLabel("DAY 이동").selectOption("150");
+  await expect(page.getByText("단어 3,000개")).toBeVisible();
+  await nav(page, "복습");
+  await button(page, "DAY별 학습하기").tap();
+  await expect(page.getByRole("dialog").locator(".day")).toHaveCount(150);
   await button(page, "DAY 150 학습하기").click();
   await expect(page.locator(".word")).toHaveText(data.words[2980].word);
   for (let i = 1; i <= 14; i++) {
@@ -193,6 +206,11 @@ test("search, normalized Korean, pagination, selected DAY, word detail and phras
   await noOverflow(page);
   await nav(page, "홈");
   await nav(page, "단어장");
+  await expect(button(page, "전체")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("단어 3,000개")).toBeVisible();
+  await button(page, "학습 중").tap();
+  await expect(page.locator(".entry")).toHaveCount(14);
+  await button(page, "전체").tap();
   const longest = data.words.reduce((a, b) =>
     a.word.length > b.word.length ? a : b,
   );

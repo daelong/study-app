@@ -1,7 +1,7 @@
 "use client";
 import { useApp } from "@/components/context";
-import { pending } from "@/lib/engine";
-import { LessonButton, useNextLesson } from "@/components/shared";
+import { dayLabel, pending } from "@/lib/engine";
+import { LessonButton, Modal, useNextLesson } from "@/components/shared";
 import {
   CircleCheck,
   RotateCcw,
@@ -11,7 +11,56 @@ import {
   ChevronRight,
   RefreshCw,
 } from "lucide-react";
-import Link from "next/link";
+import { useState } from "react";
+
+function DayPractice() {
+  const { dataset, progress, start, busy } = useApp();
+  const [opened, setOpened] = useState(false);
+  const { words } = dataset;
+  return (
+    <>
+      <button
+        className="secondary"
+        onClick={() => setOpened(true)}
+        aria-haspopup="dialog"
+      >
+        DAY별 학습하기
+      </button>
+      {opened && (
+        <Modal title="DAY별 학습하기" onClose={() => setOpened(false)}>
+          {Array.from({ length: Math.ceil(words.length / 20) }, (_, index) => {
+            const batch = words.slice(index * 20, (index + 1) * 20);
+            const { day, category } = batch[0];
+            const learned = batch.filter((b) => progress[b.id]).length;
+            return (
+              <button
+                key={day}
+                className="line row day"
+                aria-label={dayLabel(day) + " 학습하기"}
+                disabled={busy}
+                onClick={() =>
+                  start(
+                    "day",
+                    batch.map((b) => b.id),
+                  )
+                }
+              >
+                <div>
+                  <b>{dayLabel(day)}</b>
+                  <p className="muted">{category}</p>
+                </div>
+                <span>
+                  {learned} / {batch.length}
+                  <ChevronRight size={18} />
+                </span>
+              </button>
+            );
+          })}
+        </Modal>
+      )}
+    </>
+  );
+}
 
 export default function Review() {
   const { today, profile, stats, start } = useApp();
@@ -77,9 +126,7 @@ export default function Review() {
           </button>
         );
       })}
-      <Link className="secondary" href="/words">
-        DAY별 학습하기
-      </Link>
+      <DayPractice />
       <p className="muted text-sm text-center">
         ‘애매한 단어’는 ‘암기함’을 누를 때까지 남아요.
         <br />

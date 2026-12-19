@@ -866,13 +866,14 @@ select {
 .search input::-webkit-search-cancel-button {
   display: none;
 }
-.filters,
 .seg {
   display: flex;
   gap: 7px;
 }
 .filters {
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 0.85fr 1fr 1fr 1fr 1.4fr;
+  gap: 7px;
 }
 .filters button,
 .seg button {
@@ -1127,15 +1128,10 @@ body:has(dialog[open]) {
   }
   .filters {
     gap: 5px;
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-  }
-  .filters button:last-child {
-    grid-column: span 2;
   }
   .filters button {
     font-size: 14px;
-    padding: 0 4px;
+    padding: 0 2px;
   }
   .history {
     padding-top: 8px;
@@ -1151,6 +1147,11 @@ body:has(dialog[open]) {
   }
   .action {
     font-size: 16px;
+  }
+}
+@media (max-width: 350px) {
+  .filters button svg {
+    display: none;
   }
 }
 @media (max-width: 375px) {
