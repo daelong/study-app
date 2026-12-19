@@ -721,6 +721,20 @@ nav svg {
   display: block;
   margin-bottom: 4px;
 }
+.example-heading {
+  margin: -10px -10px 0 0;
+}
+.example-heading :is(span, b) {
+  margin-bottom: 0;
+}
+.example-heading .sound {
+  margin: 0;
+  background: transparent;
+}
+.example-heading .sound svg.lucide-volume-2 {
+  width: 21px;
+  height: 21px;
+}
 .example p[lang] {
   font-size: 18px;
   letter-spacing: 0;

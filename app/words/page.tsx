@@ -135,7 +135,7 @@ export default function Words() {
         >
           <div className="row py-3">
             <h1 lang="en">{opened.word}</h1>
-            <Speak word={opened.word} />
+            <Speak text={opened.word} />
             <Bookmark id={opened.id} />
           </div>
           <p className="muted">

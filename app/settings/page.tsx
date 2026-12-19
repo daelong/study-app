@@ -203,6 +203,11 @@ export default function Preferences() {
               </button>
             ))}
           </div>
+          <p className="muted text-sm mt-3">
+            단어와 예문은 기기에 설치된 영어 음성으로 읽어 줘요. 소리가 안
+            들리면 미디어 음량을 확인해 주세요. 일부 기기에서는 무음 모드를 꺼야
+            들릴 수 있어요.
+          </p>
         </fieldset>
       </section>
       <section className="panel pad settings">
@@ -266,10 +271,6 @@ export default function Preferences() {
             빈도나 출제 확률을 뜻하지 않아요.
           </p>
         )}
-        <p>
-          영어 발음은 기기에 설치된 영어 음성을 사용해요. 기기와 브라우저에 따라
-          지원 여부가 달라요.
-        </p>
         <p>
           ‘암기함’을 서로 다른 날에 연속으로 선택하면 3일, 7일, 14일, 30일
           간격으로 복습해요. 네 번째부터 암기 완료로 표시돼요. ‘애매함’을

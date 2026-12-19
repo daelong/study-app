@@ -284,7 +284,7 @@ function Card({ session }: { session: Session }) {
               {w.posInferred ? " *" : ""}
             </span>
           </button>
-          <Speak word={w.word} />
+          <Speak text={w.word} />
         </div>
         {revealed ? (
           <Answer w={w} />

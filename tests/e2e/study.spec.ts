@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { demo } from "../../lib/demo";
+import { mockSpeech } from "./speech";
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -131,6 +132,106 @@ test("ten sample cards: hide, swipe, navigate, resume, deduplicate and practise 
   await expect(page.getByText("모든 단어를 학습했어요!")).toBeVisible();
   expect(errors).toEqual([]);
 });
+test("local word and sentence playback respects speed, card actions and closing details", async ({
+  page,
+}) => {
+  await mockSpeech(page);
+  await sample(page);
+  const body = page.locator("body");
+  const face = page.locator(".face");
+  await button(page, "영어 발음 듣기").tap();
+  await expect(body).toHaveAttribute("data-spoken-text", demo.words[0].word);
+  await expect(face).toHaveAttribute("aria-expanded", "false");
+  await face.tap();
+  await button(page, "예문 듣기").tap();
+  await expect(body).toHaveAttribute(
+    "data-spoken-text",
+    demo.words[0].exampleEn!,
+  );
+  await expect(face).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "0",
+  );
+  await button(page, "예문 듣기 중지").tap();
+  await expect(body).not.toHaveAttribute("data-spoken-text");
+  await button(page, "예문 듣기").tap();
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-speech")));
+  await button(page, "예문 듣기").tap();
+  await face.tap();
+  await expect(body).not.toHaveAttribute("data-spoken-text");
+  await face.tap();
+  await button(page, "예문 듣기").tap();
+  await button(page, "암기함").tap();
+  await expect(page.locator(".word")).toHaveText(demo.words[1].word);
+  await expect(body).not.toHaveAttribute("data-spoken-text");
+  await page.getByRole("link", { name: "홈", exact: true }).click();
+  await page.getByRole("link", { name: "설정" }).click();
+  await button(page, "0.8배").tap();
+  await expect(button(page, "0.8배")).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("link", { name: "단어장", exact: true }).click();
+  await page.locator(".entry").first().tap();
+  await button(page, "영어 발음 듣기").tap();
+  await expect(body).toHaveAttribute("data-spoken", "en-US true 0.8");
+  await button(page, "예문 듣기").tap();
+  await expect(body).toHaveAttribute("data-spoken", "en-US true 0.8");
+  await expect(body).toHaveAttribute(
+    "data-spoken-text",
+    demo.words[0].exampleEn!,
+  );
+  await button(page, "닫기").tap();
+  await expect(body).not.toHaveAttribute("data-spoken-text");
+});
+
+test("media playback is requested only during speech and optional on unsupported devices", async ({
+  page,
+}) => {
+  await mockSpeech(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "audioSession", {
+      configurable: true,
+      value: { type: "ambient" },
+    });
+  });
+  await sample(page);
+  const body = page.locator("body");
+  const mode = () =>
+    page.evaluate(() => Reflect.get(navigator, "audioSession").type);
+  await expect.poll(mode).toBe("ambient");
+  await button(page, "영어 발음 듣기").tap();
+  await expect(body).toHaveAttribute("data-speech-mode", "playback");
+  await expect.poll(mode).toBe("playback");
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-speech")));
+  await expect.poll(mode).toBe("ambient");
+  await page.locator(".face").tap();
+  await button(page, "예문 듣기").tap();
+  await expect.poll(mode).toBe("playback");
+  await button(page, "예문 듣기 중지").tap();
+  await expect.poll(mode).toBe("ambient");
+  await button(page, "예문 듣기").tap();
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("interrupt-speech")),
+  );
+  await expect.poll(mode).toBe("ambient");
+  await button(page, "예문 듣기").tap();
+  await button(page, "암기함").tap();
+  await expect.poll(mode).toBe("ambient");
+
+  await page.evaluate(() =>
+    Object.freeze(Reflect.get(navigator, "audioSession")),
+  );
+  await button(page, "영어 발음 듣기").tap();
+  await expect(body).toHaveAttribute("data-speech-mode", "ambient");
+  await expect(body).toHaveAttribute("data-spoken-text", demo.words[1].word);
+  await button(page, "영어 발음 듣기 중지").tap();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "audioSession", { value: undefined });
+  });
+  await button(page, "영어 발음 듣기").tap();
+  await expect(body).toHaveAttribute("data-speech-mode", "unsupported");
+  await expect(body).toHaveAttribute("data-spoken-text", demo.words[1].word);
+});
+
 test("mobile and desktop layout", async ({ page, browserName }) => {
   await page.goto("/");
   await expect(button(page, "Google로 로그인")).toBeVisible();

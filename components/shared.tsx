@@ -1,7 +1,14 @@
 "use client";
 import { useApp } from "./context";
-import { useEffect, useRef } from "react";
-import { ArrowRight, Star, Volume2, ChevronDown, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowRight,
+  Square,
+  Star,
+  Volume2,
+  ChevronDown,
+  X,
+} from "lucide-react";
 import { nextLesson } from "@/lib/engine";
 import type { Vocab } from "@/lib/schema";
 
@@ -66,9 +73,61 @@ export function Bookmark({ id }: { id: string }) {
     </button>
   );
 }
-export function Speak({ word }: { word: string }) {
+
+// All buttons share the browser's speech queue. Only its owner can stop it.
+let activeSpeech: { button: HTMLButtonElement; stop: () => void } | undefined;
+
+function stopWithin(element: HTMLElement) {
+  if (activeSpeech && element.contains(activeSpeech.button))
+    activeSpeech.stop();
+}
+
+// Ask WebKit to use the media channel during a user-requested utterance.
+// Some browsers handle speech separately or disallow changing the session.
+function requestMediaPlayback() {
+  try {
+    const session = (
+      navigator as Navigator & {
+        audioSession?: { type: string };
+      }
+    ).audioSession;
+    const previous = session?.type;
+    if (!session || !previous || previous === "playback") return;
+    session.type = "playback";
+    return () => {
+      try {
+        if (session.type === "playback") session.type = previous;
+      } catch {
+        // The document may already be inactive.
+      }
+    };
+  } catch {
+    // Speech still works with the browser's default audio routing.
+  }
+}
+
+export function Speak({
+  text,
+  label = "영어 발음 듣기",
+}: {
+  text: string;
+  label?: string;
+}) {
   const { profile, notice } = useApp();
-  const speak = () => {
+  const button = useRef<HTMLButtonElement>(null);
+  const [playing, setPlaying] = useState(false);
+
+  useEffect(() => {
+    const el = button.current!;
+    window.speechSynthesis?.getVoices();
+    return () => stopWithin(el);
+  }, [text]);
+
+  const speak = (el: HTMLButtonElement) => {
+    const alreadyPlaying = activeSpeech?.button === el;
+    activeSpeech?.stop();
+    if (alreadyPlaying) return;
+
     const fail = () =>
       notice(
         "영어 발음을 재생할 수 없어요. 기기의 영어 음성 설정을 확인해 주세요.",
@@ -81,39 +140,69 @@ export function Speak({ word }: { word: string }) {
         .filter((v) => v.localService && /^en([-_]|$)/i.test(v.lang));
       const voice = voices.find((v) => /^en[-_]us$/i.test(v.lang)) ?? voices[0];
       if (!voice) return fail();
-      const u = new SpeechSynthesisUtterance(word);
+      const u = new SpeechSynthesisUtterance(text);
       u.lang = voice.lang;
       u.voice = voice;
       u.rate = profile.settings.speed;
+      const restoreSession = requestMediaPlayback();
+      const finish = () => {
+        u.onend = u.onerror = null;
+        window.removeEventListener("pagehide", stop);
+        activeSpeech = undefined;
+        restoreSession?.();
+        setPlaying(false);
+      };
+      const stop = () => {
+        finish();
+        synth.cancel();
+      };
+      u.onend = finish;
       u.onerror = (e) => {
+        finish();
         if (!["canceled", "interrupted"].includes(e.error)) fail();
       };
-      synth.cancel();
+      activeSpeech = { button: el, stop };
+      window.addEventListener("pagehide", stop);
+      setPlaying(true);
       synth.speak(u);
     } catch {
+      stopWithin(el);
       fail();
     }
   };
-  useEffect(() => {
-    window.speechSynthesis?.getVoices();
-  }, []);
   return (
-    <button className="icon sound" aria-label="영어 발음 듣기" onClick={speak}>
-      <Volume2 />
+    <button
+      type="button"
+      ref={button}
+      className="icon sound"
+      aria-label={playing ? label + " 중지" : label}
+      onClick={(e) => speak(e.currentTarget)}
+    >
+      {playing ? <Square size={16} fill="currentColor" /> : <Volume2 />}
     </button>
   );
 }
 export function Answer({ w }: { w: Vocab }) {
+  const example = w.exampleEn ?? w.usage;
+  const kind = w.exampleEn ? "예문" : "용례";
   return (
     <div className="answer">
       <h2>{w.meaningsKo.join(" · ")}</h2>
       <div className="example">
-        <span>{w.exampleEn ? "예문" : "용례"}</span>
-        <p lang="en">{w.exampleEn ?? w.usage}</p>
+        <div className="row example-heading">
+          <span>{kind}</span>
+          {example && <Speak text={example} label={kind + " 듣기"} />}
+        </div>
+        <p lang="en">{example}</p>
         {w.translationKo && <p className="translation">{w.translationKo}</p>}
       </div>
       {Boolean(w.sourcePage) && (
-        <details className="more">
+        <details
+          className="more"
+          onToggle={(e) => {
+            if (!e.currentTarget.open) stopWithin(e.currentTarget);
+          }}
+        >
           <summary>
             자세히 보기
             <ChevronDown size={18} />
@@ -144,9 +233,15 @@ export function Answer({ w }: { w: Vocab }) {
           )}
           {w.senses.map((sense, i) => (
             <div key={i}>
-              <b>
-                {i + 1}. {sense.meaningKo}
-              </b>
+              <div className="row example-heading">
+                <b>
+                  {i + 1}. {sense.meaningKo}
+                </b>
+                <Speak
+                  text={sense.exampleEn}
+                  label={`추가 예문 ${i + 1} 듣기`}
+                />
+              </div>
               <p lang="en">{sense.exampleEn}</p>
               {sense.translationKo && (
                 <p className="muted">{sense.translationKo}</p>

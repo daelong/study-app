@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { readFileSync, existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import type { Dataset } from "../../lib/schema";
+import { mockSpeech } from "./speech";
 
 const local = "private-output/voca3000.json";
 test.skip(!existsSync(local), "로컬 PDF 변환 후 실행");
@@ -53,28 +54,19 @@ test("admin course import, real cards, reimport, invalid import, backup and reco
   });
   const data: Dataset = JSON.parse(readFileSync(local, "utf8"));
   const word = data.words[0];
-  await page.addInitScript(() => {
-    Object.defineProperty(window, "speechSynthesis", {
-      value: {
-        getVoices: () => [
-          { lang: "en-GB", localService: true },
-          { lang: "en-US", localService: true },
-        ],
-        cancel: () => {},
-        speak: (u: { lang: string; rate: number }) => {
-          document.body.dataset.spoken = u.lang + " " + u.rate;
-        },
-      },
-    });
-    Object.defineProperty(window, "SpeechSynthesisUtterance", {
-      value: class {},
-    });
-  });
+  await mockSpeech(page);
   await start(page);
   await button(page, "오늘 학습 시작").tap();
   await expect(page.locator(".word")).toHaveText(word.word);
   await button(page, "영어 발음 듣기").tap();
-  await expect(page.locator("body")).toHaveAttribute("data-spoken", "en-US 1");
+  await expect(page.locator("body")).toHaveAttribute(
+    "data-spoken",
+    "en-US true 1",
+  );
+  await expect(page.locator("body")).toHaveAttribute(
+    "data-spoken-text",
+    word.word,
+  );
   await expect(page.locator(".answer")).toHaveCount(0);
   await button(page, "즐겨찾기 추가").tap();
   await expect(button(page, "즐겨찾기 해제")).toBeVisible();
@@ -82,6 +74,16 @@ test("admin course import, real cards, reimport, invalid import, backup and reco
   await expect(page.locator(".example")).toContainText(word.exampleEn!);
   await page.getByText("자세히 보기").tap();
   await expect(page.locator(".more")).toContainText(word.senses[0].exampleEn);
+  for (const [i, sense] of word.senses.entries()) {
+    await button(page, `추가 예문 ${i + 1} 듣기`).tap();
+    await expect(page.locator("body")).toHaveAttribute(
+      "data-spoken-text",
+      sense.exampleEn,
+    );
+  }
+  await page.getByText("자세히 보기").tap();
+  await expect(page.locator("body")).not.toHaveAttribute("data-spoken-text");
+  await page.getByText("자세히 보기").tap();
   await noOverflow(page);
   if (process.env.CAPTURE)
     await page.screenshot({
@@ -146,6 +148,7 @@ test("all-day search, normalized Korean, pagination, separate DAY practice and w
   browserName,
 }) => {
   const data: Dataset = JSON.parse(readFileSync(local, "utf8"));
+  await mockSpeech(page);
   await start(page);
   await nav(page, "단어장");
   await expect(page.getByRole("combobox")).toHaveCount(0);
@@ -171,7 +174,13 @@ test("all-day search, normalized Korean, pagination, separate DAY practice and w
   await search.fill("3000");
   await page.locator(".entry").click();
   await expect(page.getByRole("dialog")).toContainText(data.words[2999].usage!);
+  await button(page, "용례 듣기").tap();
+  await expect(page.locator("body")).toHaveAttribute(
+    "data-spoken-text",
+    data.words[2999].usage!,
+  );
   await page.getByRole("dialog").getByRole("button", { name: "닫기" }).click();
+  await expect(page.locator("body")).not.toHaveAttribute("data-spoken-text");
   await button(page, "즐겨찾기 추가").click();
   await button(page, "즐겨찾기").click();
   await search.fill("");
