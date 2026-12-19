@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import {
   addDays,
   studyDate,
+  sessionCounts,
   openSession,
   rate,
   pending,
@@ -86,6 +87,40 @@ test("same-day practice cannot inflate streak or new count", () => {
     replay([...list, event("good", 0, "0002")])["0002"]?.intervalDays,
   ).toBe(1);
 });
+test("hard list survives midnight and only includes the latest unresolved ratings", () => {
+  const list = [
+    event("hard"),
+    event("again", 0, "0002"),
+    event("hard", 0, "0003"),
+  ];
+  const nextDay = addDays(today, 1);
+  expect(summary(replay(list), list, nextDay).hard).toEqual(["0001", "0003"]);
+  list.push(
+    event("good", 1),
+    event("again", 1, "0003"),
+    event("hard", 1, "0002"),
+  );
+  const stats = summary(replay(list), list, nextDay);
+  expect(stats.hard).toEqual(["0002"]);
+  expect(stats.retry).toEqual(["0003"]);
+});
+test("new study summaries show two grades and retain historical again ratings", () => {
+  const session = openSession(
+    emptyProfile(),
+    "new",
+    ["0001", "0002"],
+    today,
+    "0",
+  ).sessions.new!;
+  const list = [event("hard"), event("good", 1)];
+  expect(sessionCounts(session, list)).toEqual([
+    { rating: "hard", count: 1 },
+    { rating: "good", count: 0 },
+  ]);
+  expect(
+    sessionCounts(session, [...list, event("again", 0, "0002")])[0],
+  ).toEqual({ rating: "again", count: 1 });
+});
 test("empty, skipped, already rated, hidden and last cards", () => {
   const profile = emptyProfile();
   expect(openSession(profile, "new", [], today, "a")).toBe(profile);
@@ -97,7 +132,8 @@ test("empty, skipped, already rated, hidden and last cards", () => {
     "a",
   );
   const s = next.sessions.new!;
-  expect(rate(s, "good", now)).toBeNull();
+  expect(rate(s, "good", now)?.event.rating).toBe("good");
+  expect(rate(s, "hard", now)?.session.cursor).toBe(1);
   expect(rate({ ...s, revealed: true }, "good", now + 1)).toBeNull();
   const second = rate(
     { ...s, cursor: 1, revealed: true },

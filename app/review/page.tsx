@@ -4,6 +4,7 @@ import { newQueue, pending } from "@/lib/engine";
 import {
   CircleCheck,
   RotateCcw,
+  CircleHelp,
   Star,
   Layers,
   ChevronRight,
@@ -57,11 +58,13 @@ export default function Review() {
       {(
         [
           ["retry", "다시 선택한 단어", stats.retry, RefreshCw],
+          ["hard", "애매한 단어", stats.hard, CircleHelp],
           ["weak", "오늘 헷갈린 단어", stats.weak, Layers],
           ["bookmark", "즐겨찾기", profile.bookmarks, Star],
         ] as const
       ).map(([mode, label, ids, Icon]) => {
         const s = pending(profile, mode, today);
+        if (mode === "retry" && !ids.length && !s) return null;
         return (
           <button
             className="panel row compact w-full"
@@ -86,7 +89,9 @@ export default function Review() {
         DAY별 학습하기
       </Link>
       <p className="muted text-sm text-center">
-        오늘 헷갈린 단어에는 ‘다시’와 ‘애매함’이 모두 포함돼요.
+        ‘애매한 단어’는 ‘암기함’을 누를 때까지 남아요.
+        <br />
+        ‘오늘 헷갈린 단어’에는 오늘 다시 외운 단어도 남아요.
       </p>
     </main>
   );

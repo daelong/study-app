@@ -27,6 +27,7 @@ export type Progress = {
   dueAt: string;
   attempts: number;
   lapses: number;
+  lastRating: Rating;
   lastReviewedAt: string;
   firstDate: string;
 };
@@ -46,6 +47,7 @@ export function schedule(
     wordId: e.wordId,
     attempts: (previous?.attempts ?? 0) + 1,
     lapses: (previous?.lapses ?? 0) + Number(e.rating === "again"),
+    lastRating: e.rating,
     lastReviewedAt:
       previous && Date.parse(previous.lastReviewedAt) > Date.parse(e.reviewedAt)
         ? previous.lastReviewedAt
@@ -96,6 +98,7 @@ export function summary(
     fresh,
     mastered: all.filter((p) => p.state === "mastered").length,
     due: ordered.filter((p) => p.dueAt <= today).map((p) => p.wordId),
+    hard: ordered.filter((p) => p.lastRating === "hard").map((p) => p.wordId),
     next: ordered.find((p) => p.dueAt > today)?.dueAt,
     weak: Array.from(
       new Set(
@@ -122,6 +125,16 @@ export function newQueue(
     .filter((w) => !progress[w.id])
     .slice(0, Math.max(0, settings.goal - fresh))
     .map((w) => w.id);
+}
+// Older sessions may contain the retired "again" grade.
+export function sessionCounts(session: Session, events: ReviewEvent[]) {
+  const counts = { again: 0, hard: 0, good: 0 };
+  for (const e of events) {
+    if (e.sessionId === session.id) counts[e.rating]++;
+  }
+  return (["again", "hard", "good"] as const)
+    .filter((r) => r !== "again" || counts.again > 0)
+    .map((rating) => ({ rating, count: counts[rating] }));
 }
 export const complete = (s: Session) =>
   s.queue.length > 0 && s.queue.length === s.ratedIds.length;
@@ -163,12 +176,7 @@ export function replaceSession(profile: Profile, s: Session): Profile {
 }
 export function rate(s: Session, rating: Rating, now = Date.now()) {
   const wordId = s.queue[s.cursor];
-  if (
-    !s.revealed ||
-    !wordId ||
-    s.ratedIds.includes(wordId) ||
-    s.studyDate !== studyDate(now)
-  )
+  if (!wordId || s.ratedIds.includes(wordId) || s.studyDate !== studyDate(now))
     return null;
   const event: ReviewEvent = {
     wordId,

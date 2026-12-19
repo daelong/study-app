@@ -78,7 +78,7 @@ test("admin course import, real cards, reimport, invalid import, backup and reco
   await expect(page.locator(".answer")).toHaveCount(0);
   await button(page, "즐겨찾기 추가").tap();
   await expect(button(page, "즐겨찾기 해제")).toBeVisible();
-  await button(page, "뜻 보기").tap();
+  await page.locator(".face").tap();
   await expect(page.locator(".example")).toContainText(word.exampleEn!);
   await page.getByText("자세히 보기").tap();
   await expect(page.locator(".more")).toContainText(word.senses[0].exampleEn);
@@ -88,8 +88,9 @@ test("admin course import, real cards, reimport, invalid import, backup and reco
       path: "tmp/" + browserName + "detail.png",
       fullPage: true,
     });
-  await button(page, "다시").tap();
+  await button(page, "애매함").tap();
   await expect(page.locator(".word")).toHaveText(data.words[1].word);
+  await expect(button(page, "암기함")).toBeEnabled();
   await nav(page, "홈");
   await expect(page.locator(".big")).toContainText("1 / 20개");
   await nav(page, "설정");
@@ -171,10 +172,11 @@ test("search, normalized Korean, pagination, selected DAY, word detail and phras
   await button(page, "DAY 150 학습하기").click();
   await expect(page.locator(".word")).toHaveText(data.words[2980].word);
   for (let i = 1; i <= 14; i++) {
-    await button(page, "다음").click();
+    await expect(button(page, "암기함")).toBeEnabled();
+    await page.locator(".face").press("ArrowRight");
     await expect(page.locator(".word")).toHaveText(data.words[2980 + i].word);
   }
-  await button(page, "뜻 보기").click();
+  await page.locator(".face").click();
   await expect(page.locator(".example")).toContainText("용례");
   await noOverflow(page);
   if (process.env.CAPTURE)
@@ -222,9 +224,12 @@ test("rollover and due review are based on Seoul midnight", async ({
   await page.clock.install({ time: new Date("2026-12-17T14:58:00Z") });
   await start(page);
   await button(page, "오늘 학습 시작").click();
-  await button(page, "뜻 보기").click();
+  await page.locator(".face").click();
   await button(page, "애매함").click();
-  await expect(page.getByText("1개 평가 완료")).toBeVisible();
+  await expect(page.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "1",
+  );
   await nav(page, "홈");
   await page.clock.fastForward(180000);
   await expect(page.locator(".big")).toContainText("0 / 20개");
@@ -232,9 +237,13 @@ test("rollover and due review are based on Seoul midnight", async ({
     "1개",
   );
   await nav(page, "복습");
+  await expect(button(page, "애매한 단어 1개")).toBeEnabled();
   await button(page, "복습 시작").click();
-  await button(page, "뜻 보기").click();
+  await page.locator(".face").click();
   await button(page, "암기함").click();
   await expect(page.getByText("복습 완료", { exact: true })).toBeVisible();
   await expect(page.getByText("1회", { exact: true })).toBeVisible();
+  await page.getByText("홈으로 가기").click();
+  await nav(page, "복습");
+  await expect(button(page, "애매한 단어 0개")).toBeDisabled();
 });

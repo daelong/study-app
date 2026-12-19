@@ -1,14 +1,14 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
   Hand,
   Check,
-  Minus,
-  RotateCcw,
+  CircleHelp,
+  LoaderCircle,
   CircleCheck,
 } from "lucide-react";
 import { useApp } from "@/components/context";
@@ -18,19 +18,20 @@ import {
   dayLabel,
   rate,
   replaceSession,
+  sessionCounts,
   studyDate,
 } from "@/lib/engine";
 import { ratingLabels, type Rating, type Session } from "@/lib/schema";
 
 const ratings = [
-  ["again", RotateCcw],
-  ["hard", Minus],
+  ["hard", CircleHelp],
   ["good", Check],
 ] as const;
 const names = {
   new: "신규 학습",
   review: "복습",
   retry: "다시 연습",
+  hard: "애매한 단어",
   weak: "헷갈린 단어",
   bookmark: "즐겨찾기",
   day: "DAY 학습",
@@ -38,20 +39,18 @@ const names = {
 
 function Finished({ session }: { session: Session }) {
   const { stats, start, events, dataset } = useApp();
-  const attempts = events.filter((e) => e.sessionId === session.id);
-  const weak = attempts.filter((e) => e.rating !== "good").map((e) => e.wordId);
   return (
     <section className="center panel finish pad">
       <CircleCheck className="accent" size={54} />
       <h1>{names[session.mode]} 완료</h1>
-      <p className="muted">이번에 단어 {attempts.length}개를 평가했어요.</p>
+      <p className="muted">
+        이번에 단어 {session.ratedIds.length}개를 평가했어요.
+      </p>
       <div className="ratings">
-        {ratings.map(([rating]) => (
+        {sessionCounts(session, events).map(({ rating, count }) => (
           <div key={rating} className={rating}>
             {ratingLabels[rating]}
-            <strong>
-              {attempts.filter((e) => e.rating === rating).length}
-            </strong>
+            <strong>{count}</strong>
           </div>
         ))}
       </div>
@@ -74,9 +73,12 @@ function Finished({ session }: { session: Session }) {
           다시 선택한 {stats.retry.length}개 재시도
         </button>
       )}
-      {weak.length > 0 && (
-        <button className="secondary mt-3" onClick={() => start("weak", weak)}>
-          다시 · 애매함 {weak.length}개 복습
+      {stats.hard.length > 0 && (
+        <button
+          className="secondary mt-3"
+          onClick={() => start("hard", stats.hard)}
+        >
+          애매한 단어 {stats.hard.length}개 복습
         </button>
       )}
       <Link href="/" className="textbtn mt-3">
@@ -87,30 +89,76 @@ function Finished({ session }: { session: Session }) {
   );
 }
 
-function Card({ s }: { s: Session }) {
-  const {
-    dataset,
-    profile,
-    events,
-    progress,
-    updateSession,
-    save,
-    busy,
-    notice,
-  } = useApp();
+// Only remember which face is open in this tab. Never send a flip to the server.
+const faceKey = "voca:open-face";
+function Card({ session }: { session: Session }) {
+  const { dataset, profile, events, progress, save, busy, notice } = useApp();
+  const [view, setView] = useState<{ base: Session; card: Session } | null>(
+    null,
+  );
+  const s = view?.base === session ? view.card : session;
   const id = s.queue[s.cursor],
     w = dataset.words[Number(id) - 1];
   const previous = s.ratedIds.includes(id)
-    ? events.find((e) => e.sessionId === s.id && e.wordId === id)
+    ? events.findLast((e) => e.sessionId === s.id && e.wordId === id)
     : undefined;
   const touch = useRef<{ x: number; y: number } | null>(null);
   const suppress = useRef(0);
   const face = useRef<HTMLButtonElement>(null);
-  const toggle = () => updateSession({ ...s, revealed: !s.revealed });
-  const move = (step: number) => {
+  const position = [s.id, s.cursor, s.ratedIds.length].join(":");
+  const [openFace, setOpenFace] = useState(() => {
+    try {
+      return sessionStorage.getItem(faceKey);
+    } catch {
+      return null;
+    }
+  });
+  const revealed = openFace === position;
+  const toggle = () => {
+    const value = revealed ? "" : position;
+    setOpenFace(value);
+    try {
+      sessionStorage.setItem(faceKey, value);
+    } catch {
+      // The flashcard still works when browser storage is disabled.
+    }
+  };
+  const evaluate = async (r: Rating) => {
+    if (busy || previous) return;
+    const result = rate(s, r);
+    if (!result) {
+      if (s.studyDate !== studyDate())
+        notice("날짜가 바뀌었어요. 홈에서 새 학습을 시작하세요.");
+      return;
+    }
+    const next = replaceSession(profile, result.session);
+    if (s.mode !== "new" && !progress[id]) delete next.sessions.new;
+    // Rebuild an interrupted hard-only queue if membership changed elsewhere.
+    if (
+      s.mode !== "hard" &&
+      (progress[id]?.lastRating === "hard") !== (r === "hard")
+    )
+      delete next.sessions.hard;
+
+    // Preview only the next card. Committed progress, completion and other
+    // screens still use the last successful save. A conflict replaces the base.
+    if (!complete(result.session))
+      setView({ base: session, card: result.session });
+    const ok = await save({ kind: "edit", profile: next, event: result.event });
+    setView(ok ? null : view);
+  };
+  const move = (step: 1 | -1) => {
+    if (busy) return;
+    if (step === 1 && !previous) {
+      void evaluate("good");
+      return;
+    }
     const cursor = s.cursor + step;
-    if (cursor >= 0 && cursor < s.queue.length)
-      void updateSession({ ...s, cursor, revealed: false });
+    if (cursor < 0) return;
+    setView({
+      base: session,
+      card: { ...s, cursor: cursor % s.queue.length, revealed: false },
+    });
   };
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -134,18 +182,6 @@ function Card({ s }: { s: Session }) {
     window.addEventListener("keydown", keyboard);
     return () => window.removeEventListener("keydown", keyboard);
   });
-  const evaluate = async (r: Rating) => {
-    const result = rate(s, r);
-    if (!result) {
-      if (s.studyDate !== studyDate())
-        notice("날짜가 바뀌었어요. 홈에서 새 학습을 시작하세요.");
-      return;
-    }
-    const next = replaceSession(profile, result.session);
-    // A first rating in another mode consumes the same daily goal.
-    if (s.mode !== "new" && !progress[id]) delete next.sessions.new;
-    await save({ kind: "edit", profile: next, event: result.event });
-  };
   return (
     <>
       <header className="row studybar">
@@ -157,17 +193,25 @@ function Card({ s }: { s: Session }) {
       </header>
       <div className="row studycount">
         <span>{names[s.mode]}</span>
+        {busy && (
+          <span className="inline saving" role="status">
+            <LoaderCircle size={15} className="animate-spin" />
+            저장 중
+          </span>
+        )}
         <span>
           <b>{s.cursor + 1}</b> / {s.queue.length}
         </span>
       </div>
-      <Meter value={s.ratedIds.length} max={s.queue.length} />
+      <Meter value={session.ratedIds.length} max={s.queue.length} />
       <article
-        className={"panel flash " + (s.revealed ? "open" : "")}
+        className={"panel flash " + (revealed ? "open" : "")}
         key={id}
         onTouchStart={(e) => {
+          suppress.current = 0;
           touch.current =
-            e.touches.length === 1
+            e.touches.length === 1 &&
+            !(e.target as Element).closest(".sound, details")
               ? { x: e.touches[0].clientX, y: e.touches[0].clientY }
               : null;
         }}
@@ -201,8 +245,8 @@ function Card({ s }: { s: Session }) {
             className="face"
             ref={face}
             onClick={toggle}
-            aria-expanded={s.revealed}
-            aria-label={w.word + (s.revealed ? " 뜻 숨기기" : " 뜻 보기")}
+            aria-expanded={revealed}
+            aria-label={w.word + (revealed ? " 뜻 숨기기" : " 뜻 보기")}
           >
             <span className="word" lang="en">
               {w.word}
@@ -214,53 +258,57 @@ function Card({ s }: { s: Session }) {
           </button>
           <Speak word={w.word} />
         </div>
-        {s.revealed ? (
+        {revealed ? (
           <Answer w={w} />
         ) : (
-          <p className="prompt">
-            <Hand size={17} />
-            카드를 눌러 뜻 확인하기
-          </p>
+          <div className="prompt">
+            <p className="inline">
+              <Hand size={17} />
+              카드를 눌러 뜻 확인
+            </p>
+            {!previous && <p>왼쪽으로 밀면 암기함</p>}
+          </div>
         )}
       </article>
-      <div className="controls">
-        {previous ? (
-          <div className="rated">
-            <Check size={18} />
-            이미 평가했어요 · {ratingLabels[previous.rating]}
-          </div>
-        ) : s.revealed ? (
-          <div className="ratings">
-            {ratings.map(([r, Icon]) => (
+      <div className="controls" aria-busy={busy}>
+        {previous && (
+          <p className="rated" role="status">
+            {previous.rating === "again"
+              ? "이전에 ‘다시’로 평가했어요"
+              : "‘" + ratingLabels[previous.rating] + "’을 눌러 계속하기"}
+          </p>
+        )}
+        <div className="ratings" role="group" aria-label="학습 조작">
+          <button
+            className="back-card"
+            disabled={busy || s.cursor === 0}
+            onClick={() => move(-1)}
+          >
+            <ChevronLeft size={20} />
+            이전
+          </button>
+          {previous?.rating === "again" ? (
+            <button
+              className="secondary col-span-2"
+              disabled={busy}
+              onClick={() => move(1)}
+            >
+              학습 계속하기 <ChevronRight size={18} />
+            </button>
+          ) : (
+            ratings.map(([r, Icon]) => (
               <button
                 key={r}
-                disabled={busy}
+                disabled={busy || (!!previous && previous.rating !== r)}
+                aria-pressed={previous ? previous.rating === r : undefined}
                 className={r}
-                onClick={() => evaluate(r)}
+                onClick={() => (previous ? move(1) : evaluate(r))}
               >
                 <Icon size={19} />
                 {ratingLabels[r]}
               </button>
-            ))}
-          </div>
-        ) : (
-          <button className="primary" onClick={toggle}>
-            뜻 보기
-          </button>
-        )}
-        <div className="row prevnext">
-          <button disabled={s.cursor === 0} onClick={() => move(-1)}>
-            <ChevronLeft size={18} />
-            이전
-          </button>
-          <span>{s.ratedIds.length}개 평가 완료</span>
-          <button
-            disabled={s.cursor === s.queue.length - 1}
-            onClick={() => move(1)}
-          >
-            다음
-            <ChevronRight size={18} />
-          </button>
+            ))
+          )}
         </div>
       </div>
     </>
@@ -283,7 +331,7 @@ export default function Study() {
       ) : complete(session) ? (
         <Finished session={session} />
       ) : (
-        <Card s={session} />
+        <Card key={session.id} session={session} />
       )}
     </main>
   );

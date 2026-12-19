@@ -19,12 +19,13 @@ export function Meter({ value, max }: { value: number; max: number }) {
   );
 }
 export function Bookmark({ id }: { id: string }) {
-  const { profile, bookmark } = useApp(),
+  const { profile, bookmark, busy } = useApp(),
     on = profile.bookmarks.includes(id);
   return (
     <button
       className="icon"
       aria-pressed={on}
+      disabled={busy}
       aria-label={on ? "즐겨찾기 해제" : "즐겨찾기 추가"}
       onClick={() => bookmark(id)}
     >

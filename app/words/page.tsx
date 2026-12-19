@@ -10,6 +10,7 @@ const filters = [
   "전체",
   "미학습",
   "학습 중",
+  "애매함",
   "복습 대기",
   "암기 완료",
   "즐겨찾기",
@@ -36,6 +37,7 @@ export default function Words() {
         true,
         !p,
         !!p && p.state !== "mastered",
+        p?.lastRating === "hard",
         due.has(w.id),
         p?.state === "mastered",
         bookmarks.has(w.id),
@@ -110,7 +112,7 @@ export default function Words() {
               setPage(0);
             }}
           >
-            {i === 5 && <Star size={14} />}
+            {name === "즐겨찾기" && <Star size={14} />}
             {name}
           </button>
         ))}

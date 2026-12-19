@@ -73,9 +73,12 @@ test("admin publishes once, learners auto-enroll with isolated progress, no uplo
   await other.reload();
   await expect(other.locator(".current-book")).toContainText("9급 공무원 영어");
   await button(other, "오늘 학습 시작").click();
-  await button(other, "뜻 보기").click();
-  await button(other, "다시").click();
-  await expect(other.getByText("1개 평가 완료")).toBeVisible();
+  await other.locator(".face").click();
+  await button(other, "애매함").click();
+  await expect(other.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "1",
+  );
   await nav(other, "홈");
   await nav(other, "설정");
   await expect(button(other, "JSON 등록")).toHaveCount(0);
@@ -135,9 +138,12 @@ test("conflicting devices cannot overwrite the newer revision", async ({
   await other.goto("/");
   await login(other, owner);
   await button(other, "오늘 학습 시작").click();
-  await button(other, "뜻 보기").click();
+  await other.locator(".face").click();
   await button(other, "암기함").click();
-  await expect(other.getByText("1개 평가 완료")).toBeVisible();
+  await expect(other.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "1",
+  );
   await button(page, "30개").click();
   await expect(page.getByRole("status")).toContainText("다른 기기");
   await nav(page, "홈");
@@ -196,9 +202,12 @@ test("admin edition replacement, collision protection and reactivation", async (
   await button(page, "오늘 학습 시작").click();
   await button(page, "즐겨찾기 추가").click();
   await expect(button(page, "즐겨찾기 해제")).toBeVisible();
-  await button(page, "뜻 보기").click();
+  await page.locator(".face").click();
   await button(page, "암기함").click();
-  await expect(page.getByText("1개 평가 완료")).toBeVisible();
+  await expect(page.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "1",
+  );
   await nav(page, "홈");
   await nav(page, "설정");
   await file(first);
@@ -318,9 +327,12 @@ test("encrypted private cache avoids repeated books and history, repairs damage 
   page.once("dialog", (d) => d.accept());
   await page.locator("input[type=file]").setInputFiles(asFile(book));
   await button(page, "오늘 학습 시작").click();
-  await button(page, "뜻 보기").click();
+  await page.locator(".face").click();
   await button(page, "암기함").click();
-  await expect(page.getByText("1개 평가 완료")).toBeVisible();
+  await expect(page.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "1",
+  );
   await nav(page, "홈");
   await expect(page.locator(".big")).toContainText("1 / 20개");
   expect(await cacheEntries(page)).toEqual({ count: 3, sealed: true });
@@ -359,9 +371,12 @@ test("encrypted private cache avoids repeated books and history, repairs damage 
   await page.reload();
   await expect(page.locator(".big")).toContainText("1 / 20개");
   await button(page, "이어하기").click();
-  await button(page, "뜻 보기").click();
+  await page.locator(".face").click();
   await button(page, "암기함").click();
-  await expect(page.getByText("2개 평가 완료")).toBeVisible();
+  await expect(page.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "2",
+  );
 });
 
 test("remote deltas, profile only, paged replacement, restart in flight, reset", async ({
@@ -376,18 +391,24 @@ test("remote deltas, profile only, paged replacement, restart in flight, reset",
   page.once("dialog", (d) => d.accept());
   await page.locator("input[type=file]").setInputFiles(asFile(book));
   await button(page, "오늘 학습 시작").click();
-  await button(page, "뜻 보기").click();
+  await page.locator(".face").click();
   await button(page, "암기함").click();
-  await expect(page.getByText("1개 평가 완료")).toBeVisible();
+  await expect(page.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "1",
+  );
   await nav(page, "홈");
   const other = await browser.newPage({ baseURL: "http://127.0.0.1:3168" });
   await other.goto("/");
   await login(other, owner);
   await expect(other.locator(".big")).toContainText("1 / 20개");
   await button(other, "이어하기").click();
-  await button(other, "뜻 보기").click();
+  await other.locator(".face").click();
   await button(other, "암기함").click();
-  await expect(other.getByText("2개 평가 완료")).toBeVisible();
+  await expect(other.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "2",
+  );
   const reloadChange = async () => {
     const received = page.waitForResponse((r) =>
       r.url().includes("/api/study?"),
@@ -475,4 +496,97 @@ test("remote deltas, profile only, paged replacement, restart in flight, reset",
   await expect(page.getByText("501", { exact: true })).toHaveCount(0);
   await expect(page.locator(".big")).toContainText("0 / 20개");
   await other.close();
+});
+
+test("flips are local, a slow save previews the next word and a failed grade rolls back", async ({
+  page,
+}) => {
+  const owner = randomUUID();
+  const data = makeBook("카드 저장 테스트");
+  data.words[1].word = "second";
+  data.words[2].word = "third";
+  await page.goto("/");
+  await login(page, owner);
+  await button(page, "JSON 파일로 등록하기").waitFor();
+  page.once("dialog", (d) => d.accept());
+  await page.locator("input[type=file]").setInputFiles(asFile(data));
+  await button(page, "오늘 학습 시작").click();
+  const face = page.locator(".face");
+  const word = page.locator(".word");
+  await expect(word).toHaveText(data.words[0].word);
+
+  const writes: string[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/study", async (route) => {
+    const request = route.request();
+    if (request.method() !== "PUT") return route.continue();
+    writes.push(request.postDataJSON().event?.rating ?? "profile");
+    if (writes.length === 1) await gate;
+    if (writes.length === 2) return route.fulfill({ status: 503, body: "{}" });
+    return route.continue();
+  });
+  await face.tap();
+  await expect(page.locator(".answer")).toBeVisible();
+  await face.tap();
+  await expect(face).toHaveAttribute("aria-expanded", "false");
+  expect(writes).toEqual([]);
+  try {
+    await button(page, "애매함").tap();
+    await expect(word).toHaveText("second");
+    await expect(button(page, "암기함")).toBeDisabled();
+    await expect(page.getByText("저장 중")).toBeVisible();
+    await face.tap();
+    await expect(page.locator(".answer")).toBeVisible();
+    await face.press("ArrowRight");
+    await expect(word).toHaveText("second");
+    expect(writes).toEqual(["hard"]);
+  } finally {
+    release();
+  }
+  await expect(button(page, "암기함")).toBeEnabled();
+  await expect(face).toHaveAttribute("aria-expanded", "true");
+  await face.press("ArrowRight");
+  await expect(page.locator(".toast")).toContainText(
+    "서버에 저장하지 못했어요",
+  );
+  await expect(word).toHaveText("second");
+  await expect(page.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "1",
+  );
+  await button(page, "알림 닫기").click();
+  await face.press("ArrowRight");
+  await expect(word).toHaveText("third");
+  await expect(button(page, "암기함")).toBeEnabled();
+  await nav(page, "홈");
+  await button(page, "이어하기").click();
+  await expect(word).toHaveText("third");
+  await button(page, "이전").tap();
+  await expect(word).toHaveText("second");
+  await button(page, "이전").tap();
+  await expect(word).toHaveText(data.words[0].word);
+  await button(page, "애매함").tap();
+  await button(page, "암기함").tap();
+  await expect(word).toHaveText("third");
+  expect(writes).toEqual(["hard", "good", "good"]);
+  await nav(page, "홈");
+  await expect(page.locator(".big")).toContainText("2 / 20개");
+  await page.reload();
+  await nav(page, "단어장");
+  await button(page, "애매함").click();
+  await expect(page.locator(".entry")).toHaveCount(1);
+  await expect(page.locator(".entry")).toContainText(data.words[0].word);
+  await nav(page, "복습");
+  await button(page, "애매한 단어 1개").click();
+  await expect(word).toHaveText(data.words[0].word);
+  await button(page, "암기함").tap();
+  await expect(page.getByText("애매한 단어 완료")).toBeVisible();
+  await page.getByText("홈으로 가기").click();
+  await expect(page.locator(".big")).toContainText("2 / 20개");
+  await page.reload();
+  await nav(page, "복습");
+  await expect(button(page, "애매한 단어 0개")).toBeDisabled();
 });

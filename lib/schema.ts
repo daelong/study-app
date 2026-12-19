@@ -62,6 +62,7 @@ export const modes = [
   "new",
   "review",
   "retry",
+  "hard",
   "weak",
   "day",
   "bookmark",
@@ -95,11 +96,10 @@ const session = z
     ratedIds: uniqueIds,
     revealed: z.boolean(),
   })
-  .refine(
-    (s) =>
-      s.cursor < s.queue.length &&
-      s.ratedIds.every((id) => s.queue.includes(id)),
-  );
+  .refine((s) => {
+    const ids = new Set(s.queue);
+    return s.cursor < s.queue.length && s.ratedIds.every((id) => ids.has(id));
+  });
 export type Session = z.infer<typeof session>;
 export const goals = [10, 20, 30, 40, 60] as const;
 export const speeds = [0.8, 1, 1.2] as const;

@@ -589,12 +589,21 @@ nav svg {
   color: var(--sub);
   font-weight: 560;
 }
+.back-card {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border);
+}
+.saving {
+  font-size: 13px;
+  gap: 4px;
+}
 .studycount b {
   color: var(--accent);
 }
 .study .track {
   height: 7px;
-  margin: 9px 0 22px;
+  margin: 9px 0 19px;
   flex: none;
 }
 .flash {
@@ -611,7 +620,7 @@ nav svg {
   box-shadow: 0 6px 24px #10283806;
 }
 .flash:not(.open) {
-  padding-block: 72px;
+  padding-block: 82px;
 }
 .wordhead {
   position: relative;
@@ -644,15 +653,15 @@ nav svg {
 }
 .prompt {
   position: absolute;
-  bottom: 28px;
+  bottom: 22px;
   left: 5px;
   right: 5px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
   color: var(--sub);
   font-size: 15px;
+}
+.prompt p + p {
+  margin-top: 4px;
+  font-size: 13px;
 }
 .open {
   min-height: 0;
@@ -718,11 +727,15 @@ nav svg {
 }
 .controls {
   position: sticky;
+  z-index: 1;
   bottom: 0;
   background: var(--bg);
-  padding: 17px 0 calc(3px + env(safe-area-inset-bottom));
+  padding: 16px 0 calc(8px + env(safe-area-inset-bottom));
   margin-bottom: calc(0px - env(safe-area-inset-bottom));
   box-shadow: 0 -5px 12px var(--bg);
+}
+.controls .ratings button {
+  min-height: 60px;
 }
 .ratings {
   display: grid;
@@ -751,11 +764,16 @@ nav svg {
   color: white;
 }
 .rated {
-  height: 54px;
-  border-radius: 14px;
-  color: var(--accent);
-  background: var(--mint);
-  font-weight: 650;
+  font-size: 14px;
+  color: var(--sub);
+  margin-bottom: 10px;
+}
+.ratings button[aria-pressed="true"] {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.ratings .good[aria-pressed="true"] {
+  outline-color: var(--accent);
 }
 .prevnext {
   margin-top: 8px;
@@ -776,6 +794,7 @@ nav svg {
   margin: 18px 0 5px;
 }
 .finish .ratings {
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
   margin: 24px 0;
   font-size: 14px;
 }
@@ -1083,7 +1102,10 @@ body:has(dialog[open]) {
   .filters {
     gap: 5px;
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .filters button:last-child {
+    grid-column: span 2;
   }
   .filters button {
     font-size: 14px;

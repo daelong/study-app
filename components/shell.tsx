@@ -36,7 +36,7 @@ import {
 } from "@/lib/cloud";
 import { GoogleButton } from "./google-button";
 import { useAccountActions } from "./account";
-import { studyDate, summary, openSession, replaceSession } from "@/lib/engine";
+import { studyDate, summary, openSession } from "@/lib/engine";
 import { demo } from "@/lib/demo";
 import { App } from "./context";
 import { Welcome } from "./welcome";
@@ -258,14 +258,21 @@ export function Shell({ children }: { children: React.ReactNode }) {
     };
   }, [book, checkCloud, library.enabled, ready, user, dataset]);
 
+  useEffect(() => {
+    if (dataset && path !== "/study") router.prefetch("/study");
+  }, [dataset, path, router]);
+
   const edit = (value: Profile) => save({ kind: "edit", profile: value });
   const start = async (mode: Mode, queue: string[]) => {
+    if (busy) return;
     const next = openSession(profile, mode, queue, studyDate(), uid());
     if (next === profile) {
       notice("학습할 단어가 없어요.");
       return;
     }
-    if (await edit(next)) router.push("/study");
+    const resuming =
+      profile.active === mode && next.sessions[mode] === profile.sessions[mode];
+    if (resuming || (await edit(next))) router.push("/study");
   };
   async function activate(data: Dataset | null) {
     const selectedTheme = dataset ? profile.settings.theme : color;
@@ -446,7 +453,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
             notice,
             importData,
             leave: () => activate(null),
-            updateSession: (s) => edit(replaceSession(profile, s)),
           }}
         >
           {!study && dataset.datasetId === "sample" && (

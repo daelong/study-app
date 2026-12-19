@@ -10,7 +10,14 @@ import {
   BookOpen,
 } from "lucide-react";
 import { useApp } from "@/components/context";
-import { addDays, dayLabel, newQueue, pending, complete } from "@/lib/engine";
+import {
+  addDays,
+  dayLabel,
+  newQueue,
+  pending,
+  complete,
+  sessionCounts,
+} from "@/lib/engine";
 import { Meter, Modal } from "@/components/shared";
 import { useState } from "react";
 import { ratingLabels } from "@/lib/schema";
@@ -110,16 +117,9 @@ export default function Home() {
       )}
       {!next && last && complete(last) && last.studyDate === today && (
         <div className="panel compact row">
-          {(["again", "hard", "good"] as const).map((r) => (
-            <span key={r}>
-              {ratingLabels[r]}{" "}
-              <b>
-                {
-                  events.filter(
-                    (e) => e.sessionId === last.id && e.rating === r,
-                  ).length
-                }
-              </b>
+          {sessionCounts(last, events).map(({ rating, count }) => (
+            <span key={rating}>
+              {ratingLabels[rating]} <b>{count}</b>
             </span>
           ))}
         </div>

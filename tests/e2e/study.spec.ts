@@ -31,7 +31,7 @@ test.use({
   hasTouch: true,
   isMobile: true,
 });
-test("ten sample cards: hide, swipe, navigate, resume, deduplicate and retry", async ({
+test("ten sample cards: hide, swipe, navigate, resume, deduplicate and practise hard words", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -45,12 +45,20 @@ test("ten sample cards: hide, swipe, navigate, resume, deduplicate and retry", a
   await expect(
     page.getByText(demo.words[0].meaningsKo[0], { exact: true }),
   ).toHaveCount(0);
-  await expect(button(page, "암기함")).toHaveCount(0);
+  await expect(page.locator(".controls button")).toHaveText([
+    "이전",
+    "애매함",
+    "암기함",
+  ]);
+  await expect(button(page, "이전")).toBeDisabled();
+  await expect(button(page, "뜻 보기")).toHaveCount(0);
+  await expect(button(page, "다음")).toHaveCount(0);
+  await expect(page.getByText(/개 평가 완료/)).toHaveCount(0);
   await button(page, "영어 발음 듣기").tap();
   await expect(page.getByRole("status")).toContainText("영어 발음");
   await expect(face).toHaveAttribute("aria-expanded", "false");
   await button(page, "알림 닫기").click();
-  await face.tap();
+  await page.locator(".prompt").tap();
   await expect(page.locator(".answer h2")).toHaveText(
     demo.words[0].meaningsKo[0],
   );
@@ -70,7 +78,10 @@ test("ten sample cards: hide, swipe, navigate, resume, deduplicate and retry", a
     }
   });
   await expect(word).toHaveText(demo.words[1].word);
-  await expect(page.getByText("0개 평가 완료")).toBeVisible();
+  await expect(page.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "1",
+  );
   await face.press("Space");
   await expect(face).toHaveAttribute("aria-expanded", "true");
   await button(page, "즐겨찾기 추가").tap();
@@ -79,28 +90,40 @@ test("ten sample cards: hide, swipe, navigate, resume, deduplicate and retry", a
   await expect(word).toHaveText(demo.words[1].word);
   await expect(button(page, "즐겨찾기 해제")).toBeVisible();
   await expect(face).toHaveAttribute("aria-expanded", "true");
-  await button(page, "다시").tap();
+  await button(page, "애매함").tap();
   await expect(word).toHaveText(demo.words[2].word);
   await button(page, "이전").click();
-  await expect(
-    page.getByText("이미 평가했어요", { exact: false }),
-  ).toBeVisible();
-  await expect(button(page, "다시")).toHaveCount(0);
-  await button(page, "다음").click();
-  for (const i of [2, 3, 4, 5, 6, 7, 8, 9, 0]) {
+  await expect(word).toHaveText(demo.words[1].word);
+  await expect(button(page, "애매함")).toHaveAttribute("aria-pressed", "true");
+  await expect(button(page, "암기함")).toBeDisabled();
+  await button(page, "이전").tap();
+  await expect(word).toHaveText(demo.words[0].word);
+  await expect(button(page, "이전")).toBeDisabled();
+  await expect(button(page, "암기함")).toHaveAttribute("aria-pressed", "true");
+  await button(page, "암기함").tap();
+  await button(page, "애매함").tap();
+  await expect(page.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "2",
+  );
+  for (const i of [2, 3, 4, 5, 6, 7, 8, 9]) {
     await expect(word).toHaveText(demo.words[i].word);
     await expect(face).toHaveAttribute("aria-expanded", "false");
-    await button(page, "뜻 보기").click();
+    await page.locator(".face").click();
     await button(page, i === 3 ? "애매함" : "암기함").click();
   }
   await expect(page.getByText("신규 학습 완료")).toBeVisible();
-  await button(page, "다시 선택한 1개 재시도").click();
+  await expect(page.locator(".finish .good strong")).toHaveText("8");
+  await button(page, "애매한 단어 2개 복습").click();
   await expect(word).toHaveText(demo.words[1].word);
   await page.reload();
-  await button(page, "뜻 보기").tap();
+  await page.locator(".face").tap();
   await button(page, "암기함").tap();
+  await expect(word).toHaveText(demo.words[3].word);
+  await button(page, "애매함").tap();
   await expect(page.getByText("10 / 10")).toBeVisible();
-  await expect(page.getByText("1회")).toBeVisible();
+  await expect(page.getByText("2회")).toBeVisible();
+  await expect(button(page, "애매한 단어 1개 복습")).toBeEnabled();
   await page.getByText("홈으로 가기").click();
   await expect(page.getByText("모든 단어를 학습했어요!")).toBeVisible();
   expect(errors).toEqual([]);
@@ -128,8 +151,8 @@ test("mobile and desktop layout", async ({ page, browserName }) => {
   await button(page, "오늘 학습 시작").click();
   await expect(page.locator(".word")).toBeVisible();
   await shot(page, browserName + "face");
-  await button(page, "뜻 보기").click();
-  await expect(button(page, "다시")).toBeVisible();
+  await page.locator(".face").click();
+  await expect(page.locator(".answer")).toBeVisible();
   await shot(page, browserName + "open");
   await page.getByRole("link", { name: "홈", exact: true }).click();
   await page.getByRole("link", { name: "설정" }).click();
@@ -145,7 +168,7 @@ test("a failed write cannot advance a card or partially commit an event", async 
   page,
 }) => {
   await sample(page);
-  await button(page, "뜻 보기").click();
+  await page.locator(".face").click();
   await expect(button(page, "암기함")).toBeVisible();
   await page.evaluate(() => {
     const put = IDBObjectStore.prototype.put;
@@ -157,12 +180,21 @@ test("a failed write cannot advance a card or partially commit an event", async 
   });
   await button(page, "암기함").click();
   await expect(page.getByRole("status")).toContainText("저장하지 못했어요");
-  await expect(page.getByText("0개 평가 완료")).toBeVisible();
+  await expect(page.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "0",
+  );
   await page.reload();
   await expect(button(page, "암기함")).toBeVisible();
-  await expect(page.getByText("0개 평가 완료")).toBeVisible();
+  await expect(page.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "0",
+  );
   await button(page, "암기함").click();
-  await expect(page.getByText("1개 평가 완료")).toBeVisible();
+  await expect(page.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "1",
+  );
   await page.getByRole("link", { name: "홈", exact: true }).click();
   await expect(page.locator(".big")).toContainText("1 / 10개");
 });
@@ -171,16 +203,22 @@ test("concurrent tabs cannot double rate the same card", async ({
   context,
 }) => {
   await sample(page);
-  await button(page, "뜻 보기").click();
+  await page.locator(".face").click();
   await expect(button(page, "암기함")).toBeVisible();
   const other = await context.newPage();
   await other.goto("/study");
-  await expect(button(other, "다시")).toBeVisible();
+  await expect(button(other, "애매함")).toBeVisible();
   await button(page, "암기함").click();
-  await expect(page.getByText("1개 평가 완료")).toBeVisible();
-  await button(other, "다시").click();
+  await expect(page.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "1",
+  );
+  await button(other, "애매함").click();
   await expect(other.getByRole("status")).toContainText("다른 탭");
-  await expect(other.getByText("1개 평가 완료")).toBeVisible();
+  await expect(other.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "1",
+  );
   await other.getByRole("link", { name: "홈", exact: true }).click();
   await expect(other.locator(".big")).toContainText("1 / 10개");
 });
