@@ -65,6 +65,7 @@ export function AccountPanel() {
   const {
     account: { library, auth, refreshCloud },
     busy,
+    waiting,
     save,
     notice,
     importData,
@@ -112,8 +113,15 @@ export function AccountPanel() {
           </div>
           <p>
             9급 공무원 공용 단어장을 사용해요. 내 진도와 즐겨찾기는 계정별로
-            저장하고, 로그아웃하면 이 기기의 암호화된 사본을 지워요.
+            저장해요. 로그아웃하면 캐시를 지우고 미전송 기록은 같은 계정으로
+            다시 로그인할 때까지 기기에 암호화해 보관해요.
           </p>
+          {waiting > 0 && (
+            <p role="status">
+              기기에 저장한 평가 {waiting}개가 동기화를 기다리고 있어요. 동기화
+              전에 사이트 데이터를 지우지 마세요.
+            </p>
+          )}
           <div className="book-list">
             <div className="row">
               <h3 className="inline">

@@ -1,3 +1,5 @@
+import { initial } from "../../lib/db";
+import { projectRatings } from "../../lib/ratings";
 import { expect, test } from "vitest";
 import {
   writeSchema,
@@ -158,4 +160,39 @@ test("day totals distinguish first exposures, retries and later reviews", () => 
     lapses: 1,
     reviewStreak: 1,
   });
+});
+
+test("replaying pending ratings after midnight keeps the original date, profile and grade order", () => {
+  const second = rate(
+    first.session,
+    "hard",
+    Date.parse("2026-12-18T14:59:59.999Z"),
+  )!;
+  const state = { ...initial, profile: open };
+  const restored = projectRatings(state, [first.event, second.event]);
+  expect(restored.profile.sessions.new?.ratedIds).toEqual(["0001", "0002"]);
+  expect(restored.events).toEqual([first.event, second.event]);
+  expect(restored.daily).toEqual({ [day]: { fresh: 2, reviews: 0 } });
+  expect(restored.progress["0002"]?.lastRating).toBe("hard");
+  expect(state.events).toEqual([]);
+  expect(state.profile.sessions.new?.ratedIds).toEqual([]);
+  expect(cloudRecord.safeParse(restored).success).toBe(true);
+});
+
+test("history sync cannot silently skip the active session validation", () => {
+  const background = { ...edit, kind: "history" };
+  expect(writeSchema.safeParse(background).success).toBe(false);
+  const switched = openSession(open, "day", ["0002"], day, "f".repeat(32));
+  const merged = projectRatings({ ...initial, profile: switched }, [
+    first.event,
+  ]);
+  expect(merged.profile.active).toBe("day");
+  expect(merged.profile.sessions.new?.ratedIds).toEqual(["0001"]);
+  expect(
+    writeSchema.safeParse({ ...background, profile: merged.profile }).success,
+  ).toBe(true);
+  expect(
+    writeSchema.safeParse({ ...background, profile: switched }).success,
+  ).toBe(false);
+  expect(cloudRecord.safeParse(merged).success).toBe(true);
 });

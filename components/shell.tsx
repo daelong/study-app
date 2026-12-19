@@ -34,6 +34,12 @@ import {
   SessionChanged,
   TooLarge,
 } from "@/lib/cloud";
+import {
+  RatingSync,
+  LocalWriteError,
+  SyncPending,
+  type SyncView,
+} from "@/lib/rating-sync";
 import { GoogleButton } from "./google-button";
 import { useAccountActions } from "./account";
 import { studyDate, summary, openSession } from "@/lib/engine";
@@ -85,11 +91,16 @@ export function Brand() {
 }
 
 export function Shell({ children }: { children: React.ReactNode }) {
-  const [library, setLibrary] = useState(emptyLibrary);
+  const [{ library, waiting, retrying }, setView] = useState<SyncView>({
+    library: emptyLibrary,
+    waiting: 0,
+    retrying: false,
+  });
   const { state, user, book } = library;
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const [message, notice] = useState("");
+  const [sync] = useState(() => new RatingSync(setView, notice));
   const [saving, setBusy] = useState(false);
   const { auth, pending } = useAccountActions(notice);
   const busy = saving || pending;
@@ -119,8 +130,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
       if (e.persisted) location.reload();
     }
     window.addEventListener("pageshow", show);
+    sync.start();
+    window.addEventListener("online", sync.retry);
     openLibrary()
-      .then((data) => {
+      .then(async (data) => {
         if (live) {
           if (params.get("auth") === "failed") {
             notice(
@@ -128,31 +141,33 @@ export function Shell({ children }: { children: React.ReactNode }) {
             );
             history.replaceState(history.state, "", location.pathname);
           }
-          setLibrary(data);
-          setReady(true);
+          await sync.load(data);
+          if (live) setReady(true);
         }
       })
       .catch(() => setFailed(true));
     const media = matchMedia("(prefers-color-scheme: dark)");
-    function sync() {
+    function updateDisplay() {
       setDark(media.matches);
       setToday(studyDate());
     }
-    sync();
-    media.addEventListener("change", sync);
-    const timer = setInterval(sync, 10000);
-    window.addEventListener("focus", sync);
-    document.addEventListener("visibilitychange", sync);
+    updateDisplay();
+    media.addEventListener("change", updateDisplay);
+    const timer = setInterval(updateDisplay, 10000);
+    window.addEventListener("focus", updateDisplay);
+    document.addEventListener("visibilitychange", updateDisplay);
     return () => {
       live = false;
       channel?.close();
       window.removeEventListener("pageshow", show);
       clearInterval(timer);
-      media.removeEventListener("change", sync);
-      window.removeEventListener("focus", sync);
-      document.removeEventListener("visibilitychange", sync);
+      media.removeEventListener("change", updateDisplay);
+      window.removeEventListener("focus", updateDisplay);
+      document.removeEventListener("visibilitychange", updateDisplay);
+      window.removeEventListener("online", sync.retry);
+      sync.stop();
     };
-  }, []);
+  }, [sync]);
   useEffect(() => {
     if (message) {
       const timer = setTimeout(() => notice(""), 5500);
@@ -163,14 +178,40 @@ export function Shell({ children }: { children: React.ReactNode }) {
     async (change: LibraryChange) => {
       if (lock.current) return false;
       lock.current = true;
-      setBusy(true);
       try {
-        setLibrary(await saveLibrary(library, change));
+        if (book && change.kind === "edit" && change.event && sync.canQueue) {
+          await sync.enqueue(change.event);
+          return true;
+        }
+        // Guest sample ratings are also committed locally without a spinner.
+        if (book || change.kind !== "edit" || !change.event) setBusy(true);
+        const current = await sync.flush();
+        // Background conflict reconciliation can change the profile while waiting.
+        if (current.state.profile !== library.state.profile) {
+          notice("최신 학습 기록을 불러왔어요. 다시 시도해 주세요.");
+          return false;
+        }
+        const next = await saveLibrary(current, change);
+        if (
+          next.book !== current.book ||
+          next.scope?.version !== current.scope?.version
+        )
+          await sync.load(next);
+        else sync.adopt(next);
         return true;
       } catch (error) {
-        if (error instanceof Conflict) {
+        if (error instanceof LocalWriteError) {
+          notice(
+            "기기에 기록을 저장하지 못했어요. 저장 공간과 권한을 확인하고 다시 눌러 주세요.",
+          );
+        } else if (error instanceof SyncPending) {
+          notice(
+            "이 기기에 저장한 평가를 먼저 동기화해야 해요. 인터넷 연결을 확인해 주세요.",
+          );
+          sync.retry();
+        } else if (error instanceof Conflict) {
           try {
-            setLibrary(await openLibrary());
+            await sync.load(await openLibrary());
             notice(
               book
                 ? "다른 기기에서 저장한 최신 기록을 불러왔어요. 다시 시도해 주세요."
@@ -183,7 +224,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           location.reload();
         } else if (error instanceof AdminRequired) {
           notice("관리자만 공용 단어장을 등록할 수 있어요.");
-          setLibrary({ ...library, admin: false });
+          sync.adopt({ ...library, admin: false });
         } else if (error instanceof BookConflict) {
           notice(
             "같은 식별자로 등록한 단어장과 내용이 달라요. 기존 단어장과 진도는 유지했어요.",
@@ -209,20 +250,38 @@ export function Shell({ children }: { children: React.ReactNode }) {
         setBusy(false);
       }
     },
-    [library, book, user],
+    [library, book, user, sync],
   );
 
   const checkCloud = useCallback(
     async (manual = false) => {
       if (lock.current || !user || document.hidden) return;
+      if (sync.waiting) {
+        sync.retry();
+        if (manual) notice("기기에 저장한 학습 기록을 동기화하고 있어요.");
+        return;
+      }
       try {
         // Never replace the current deck under a card the learner is rating.
         const updated =
           manual || !book ? await syncBooks(library) : await refresh(library);
-        if (updated !== library) {
-          setLibrary((current) =>
-            current === library && !lock.current ? updated : current,
-          );
+        if (
+          updated !== library &&
+          sync.library === library &&
+          !lock.current &&
+          !sync.waiting
+        ) {
+          if (
+            updated.book !== book ||
+            updated.scope?.version !== library.scope?.version
+          ) {
+            lock.current = true;
+            try {
+              await sync.load(updated);
+            } finally {
+              lock.current = false;
+            }
+          } else sync.adopt(updated);
         }
         if (manual) notice("9급 공무원 과정과 내 진도를 확인했어요.");
       } catch (error) {
@@ -231,7 +290,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         else notice("동기화에 실패했어요. 네트워크 연결을 확인해 주세요.");
       }
     },
-    [book, library, user],
+    [book, library, user, sync],
   );
   useEffect(() => {
     if (!ready || !library.enabled) return;
@@ -346,7 +405,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
   };
   const study = path === "/study" && !!dataset;
   return (
-    <div className="shell" data-theme={dark ? "dark" : "light"}>
+    <div
+      className="shell"
+      data-pending-ratings={waiting}
+      data-theme={dark ? "dark" : "light"}
+    >
       {!study && (
         <header className="top">
           <div className="top-inner">
@@ -446,6 +509,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
             today,
             stats,
             busy,
+            waiting,
+            retrying,
             save,
             edit,
             start,
@@ -472,6 +537,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 이 기기에 비로그인 기록이 있어요. 설정에서 계정으로 복사하기 ›
               </Link>
             )}
+          {retrying && !study && (
+            <button className="sync-warning" onClick={sync.retry}>
+              이 기기에 {waiting}개 저장됨 · 동기화 재시도
+            </button>
+          )}
           {children}
         </App.Provider>
       )}

@@ -1,8 +1,41 @@
 "use client";
 import { useApp } from "./context";
 import { useEffect, useRef } from "react";
-import { Star, Volume2, ChevronDown, X } from "lucide-react";
+import { ArrowRight, Star, Volume2, ChevronDown, X } from "lucide-react";
+import { nextLesson } from "@/lib/engine";
 import type { Vocab } from "@/lib/schema";
+
+export function useNextLesson() {
+  const { dataset, progress, profile, today, stats } = useApp();
+  return nextLesson(dataset.words, progress, profile, today, stats.fresh);
+}
+
+export function LessonButton({
+  lesson,
+}: {
+  lesson: ReturnType<typeof nextLesson>;
+}) {
+  const { start, busy } = useApp();
+  const { queue, current, goalMet } = lesson;
+  if (!queue.length) return null;
+  const label = goalMet
+    ? current
+      ? "추가 학습 이어하기"
+      : `다음 ${queue.length}개 학습하기`
+    : current
+      ? "이어하기"
+      : "오늘 학습 시작";
+  return (
+    <button
+      className="primary"
+      disabled={busy}
+      onClick={() => start("new", queue)}
+    >
+      {label}
+      <ArrowRight size={20} />
+    </button>
+  );
+}
 
 export function Meter({ value, max }: { value: number; max: number }) {
   return (

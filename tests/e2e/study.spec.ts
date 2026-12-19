@@ -113,6 +113,9 @@ test("ten sample cards: hide, swipe, navigate, resume, deduplicate and practise 
     await button(page, i === 3 ? "애매함" : "암기함").click();
   }
   await expect(page.getByText("신규 학습 완료")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /다음 .*개 학습하기/ }),
+  ).toHaveCount(0);
   await expect(page.locator(".finish .good strong")).toHaveText("8");
   await button(page, "애매한 단어 2개 복습").click();
   await expect(word).toHaveText(demo.words[1].word);

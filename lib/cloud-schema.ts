@@ -89,6 +89,8 @@ export const writeSchema = z
       kind: z.literal("edit"),
       event: recordEvent.optional(),
     }),
+    // Another device may have switched sessions while a grade was offline.
+    z.strictObject({ ...base, kind: z.literal("history"), event: recordEvent }),
     z.strictObject({
       ...base,
       kind: z.literal("replace"),
@@ -100,6 +102,17 @@ export const writeSchema = z
     const e = write.event;
     if (!e) return true;
     const active = write.profile.active;
+    if (write.kind === "history") {
+      const prior = Object.values(write.profile.sessions).find(
+        (s) => s?.id === e.sessionId,
+      );
+      return (
+        !prior ||
+        (prior.mode !== active &&
+          prior.studyDate === e.studyDate &&
+          prior.ratedIds.at(-1) === e.wordId)
+      );
+    }
     const session = active && write.profile.sessions[active];
     return (
       session?.id === e.sessionId &&

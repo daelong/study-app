@@ -9,6 +9,7 @@ import {
   complete,
   readBackup,
   newQueue,
+  nextLesson,
   summary,
   replay,
 } from "../../lib/engine";
@@ -189,6 +190,41 @@ test("new queue crosses day boundaries, wraps and ends", () => {
       0,
     ),
   ).toEqual([]);
+});
+test("only an explicit start opens the next set, skipping learned words and respecting a short last set", () => {
+  const words = Array.from({ length: 23 }, (_, i) => ({
+    ...demo.words[0],
+    id: String(i + 1).padStart(4, "0"),
+    day: Math.floor(i / 20) + 1,
+  }));
+  const ids = words.map((w) => w.id);
+  const profile = emptyProfile();
+  profile.settings.goal = 10;
+  const first = openSession(profile, "new", ids.slice(0, 10), today, "first");
+  first.sessions.new!.ratedIds = ids.slice(0, 10);
+  const log = ids.slice(0, 10).map((id) => event("good", 0, id));
+  log.push(event("hard", -1, "0014"));
+  const plan = nextLesson(words, replay(log), first, today, 10);
+  expect(plan.goalMet).toBe(true);
+  expect(plan.queue).toHaveLength(10);
+  expect(plan.queue).not.toContain("0014");
+  expect(plan.word.id).toBe("0011");
+  expect(first.sessions.new?.id).toBe("first");
+  expect(complete(first.sessions.new!)).toBe(true);
+  const extra = openSession(first, "new", plan.queue, today, "extra");
+  expect(extra.sessions.new?.id).toBe("extra");
+  expect(extra.settings.goal).toBe(10);
+  extra.sessions.new!.ratedIds = [...plan.queue];
+  const progress = replay([
+    ...log,
+    ...plan.queue.map((id) => event("good", 0, id)),
+  ]);
+  expect(nextLesson(words, progress, extra, today, 20).queue).toEqual([
+    "0022",
+    "0023",
+  ]);
+  const all = replay(ids.map((id) => event("good", 0, id)));
+  expect(nextLesson(words, all, extra, today, 23).queue).toEqual([]);
 });
 test("backups validate membership, uniqueness and dates", () => {
   const profile = openSession(emptyProfile(), "new", ["0001"], today, "0");

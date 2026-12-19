@@ -12,15 +12,22 @@ import {
   CircleCheck,
 } from "lucide-react";
 import { useApp } from "@/components/context";
-import { Answer, Bookmark, Meter, Speak } from "@/components/shared";
+import {
+  Answer,
+  Bookmark,
+  LessonButton,
+  Meter,
+  Speak,
+  useNextLesson,
+} from "@/components/shared";
 import {
   complete,
   dayLabel,
   rate,
-  replaceSession,
   sessionCounts,
   studyDate,
 } from "@/lib/engine";
+import { ratedProfile } from "@/lib/ratings";
 import { ratingLabels, type Rating, type Session } from "@/lib/schema";
 
 const ratings = [
@@ -38,14 +45,27 @@ const names = {
 };
 
 function Finished({ session }: { session: Session }) {
-  const { stats, start, events, dataset } = useApp();
+  const { stats, start, events, dataset, waiting, retrying, account, profile } =
+    useApp();
+  const lesson = useNextLesson();
+  const extra = session.mode === "new" && stats.fresh > profile.settings.goal;
   return (
     <section className="center panel finish pad">
       <CircleCheck className="accent" size={54} />
-      <h1>{names[session.mode]} 완료</h1>
+      <h1>{extra ? "추가 학습" : names[session.mode]} 완료</h1>
       <p className="muted">
         이번에 단어 {session.ratedIds.length}개를 평가했어요.
       </p>
+      {waiting > 0 &&
+        (retrying ? (
+          <button className="textbtn" onClick={account.refreshCloud}>
+            기기에 {waiting}개 저장됨 · 동기화 재시도
+          </button>
+        ) : (
+          <p className="muted text-sm">
+            기기에 저장했어요. 동기화 대기 {waiting}개
+          </p>
+        ))}
       <div className="ratings">
         {sessionCounts(session, events).map(({ rating, count }) => (
           <div key={rating} className={rating}>
@@ -68,8 +88,12 @@ function Finished({ session }: { session: Session }) {
           </b>
         </p>
       </div>
+      {lesson.goalMet && <LessonButton lesson={lesson} />}
       {stats.retry.length > 0 && (
-        <button className="primary" onClick={() => start("retry", stats.retry)}>
+        <button
+          className="secondary mt-3"
+          onClick={() => start("retry", stats.retry)}
+        >
           다시 선택한 {stats.retry.length}개 재시도
         </button>
       )}
@@ -92,7 +116,9 @@ function Finished({ session }: { session: Session }) {
 // Only remember which face is open in this tab. Never send a flip to the server.
 const faceKey = "voca:open-face";
 function Card({ session }: { session: Session }) {
-  const { dataset, profile, events, progress, save, busy, notice } = useApp();
+  const app = useApp();
+  const { dataset, events, save, busy, notice, waiting, retrying, account } =
+    app;
   const [view, setView] = useState<{ base: Session; card: Session } | null>(
     null,
   );
@@ -131,21 +157,9 @@ function Card({ session }: { session: Session }) {
         notice("날짜가 바뀌었어요. 홈에서 새 학습을 시작하세요.");
       return;
     }
-    const next = replaceSession(profile, result.session);
-    if (s.mode !== "new" && !progress[id]) delete next.sessions.new;
-    // Rebuild an interrupted hard-only queue if membership changed elsewhere.
-    if (
-      s.mode !== "hard" &&
-      (progress[id]?.lastRating === "hard") !== (r === "hard")
-    )
-      delete next.sessions.hard;
-
-    // Preview only the next card. Committed progress, completion and other
-    // screens still use the last successful save. A conflict replaces the base.
-    if (!complete(result.session))
-      setView({ base: session, card: result.session });
-    const ok = await save({ kind: "edit", profile: next, event: result.event });
-    setView(ok ? null : view);
+    const { event } = result;
+    const profile = ratedProfile(app, event, result.session);
+    await save({ kind: "edit", profile, event });
   };
   const move = (step: 1 | -1) => {
     if (busy) return;
@@ -192,12 +206,26 @@ function Card({ session }: { session: Session }) {
         <Bookmark id={id} />
       </header>
       <div className="row studycount">
-        <span>{names[s.mode]}</span>
-        {busy && (
-          <span className="inline saving" role="status">
-            <LoaderCircle size={15} className="animate-spin" />
-            저장 중
-          </span>
+        <span>
+          {s.mode === "new" && app.stats.fresh >= app.profile.settings.goal
+            ? "추가 학습"
+            : names[s.mode]}
+        </span>
+        {retrying ? (
+          <button
+            className="inline saving retry"
+            onClick={account.refreshCloud}
+            aria-label="동기화 재시도"
+          >
+            기기 저장 {waiting}개 · 재시도
+          </button>
+        ) : (
+          busy && (
+            <span className="inline saving" role="status">
+              <LoaderCircle size={15} className="animate-spin" />
+              저장 중
+            </span>
+          )
         )}
         <span>
           <b>{s.cursor + 1}</b> / {s.queue.length}

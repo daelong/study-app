@@ -247,3 +247,86 @@ test("rollover and due review are based on Seoul midnight", async ({
   await nav(page, "복습");
   await expect(button(page, "애매한 단어 0개")).toBeDisabled();
 });
+
+test("extra sets require a tap, resume after reload and keep tomorrow's goal", async ({
+  page,
+  browserName,
+}) => {
+  const { words }: Dataset = JSON.parse(readFileSync(local, "utf8"));
+  await page.clock.install({ time: new Date("2026-12-17T14:55:00Z") });
+  await start(page);
+  const starts: string[] = [];
+  page.on("request", (req) => {
+    if (req.method() !== "PUT" || !req.url().endsWith("/api/study")) return;
+    const body = req.postDataJSON();
+    if (!body.event && body.profile?.active === "new")
+      starts.push(body.profile.sessions.new.id);
+  });
+  const grade = async (i: number) => {
+    await expect(page.locator(".word")).toHaveText(words[i].word);
+    await button(page, i === 0 ? "애매함" : "암기함").tap();
+  };
+  const next = button(page, "다음 20개 학습하기");
+  await button(page, "오늘 학습 시작").tap();
+  for (let i = 0; i < 20; i++) await grade(i);
+  await expect(page.getByText("신규 학습 완료")).toBeVisible();
+  await expect(next).toBeEnabled();
+  await expect(page.locator(".shell")).toHaveAttribute(
+    "data-pending-ratings",
+    "0",
+  );
+  await page.reload();
+  await expect(next).toBeVisible();
+  await expect(button(page, "애매한 단어 1개 복습")).toBeVisible();
+  await expect(page.locator(".word")).toHaveCount(0);
+  expect(starts).toHaveLength(1);
+  await noOverflow(page);
+  if (process.env.CAPTURE)
+    await page.screenshot({
+      path: "tmp/" + browserName + "goal.png",
+      fullPage: true,
+    });
+  await next.tap();
+  await expect(page.locator(".studycount")).toContainText("추가 학습");
+  await expect(page.locator(".studybar")).toContainText("DAY 002");
+  await grade(20);
+  await expect(page.locator(".word")).toHaveText(words[21].word);
+  await nav(page, "홈");
+  await expect(page.locator(".extra-count")).toHaveText("추가 1개");
+  await page.reload();
+  await expect(page.locator(".big")).toContainText("20 / 20개");
+  await expect(page.locator(".ring")).toHaveText("100%");
+  await expect(button(page, "추가 학습 이어하기")).toBeEnabled();
+  await noOverflow(page);
+  if (process.env.CAPTURE)
+    await page.screenshot({
+      path: "tmp/" + browserName + "extra.png",
+      fullPage: true,
+    });
+  await button(page, "추가 학습 이어하기").tap();
+  await expect(page.locator(".studycount b")).toHaveText("2");
+  for (let i = 21; i < 40; i++) await grade(i);
+  await expect(page.getByText("추가 학습 완료")).toBeVisible();
+  await expect(next).toBeVisible();
+  await page.getByText("홈으로 가기").tap();
+  await expect(page.locator(".extra-count")).toHaveText("추가 20개");
+  await expect(page.locator(".course")).toContainText("DAY 003");
+  expect(starts).toHaveLength(2);
+  await next.tap();
+  await expect(page.locator(".word")).toHaveText(words[40].word);
+  expect(new Set(starts).size).toBe(3);
+  await grade(40);
+  await expect(page.locator(".word")).toHaveText(words[41].word);
+  await expect(page.locator(".shell")).toHaveAttribute(
+    "data-pending-ratings",
+    "0",
+  );
+  await nav(page, "홈");
+  await expect(page.locator(".extra-count")).toHaveText("추가 21개");
+  await page.clock.fastForward(360000);
+  await expect(page.locator(".big")).toContainText("0 / 20개");
+  await expect(page.locator(".extra-count")).toHaveCount(0);
+  await button(page, "오늘 학습 시작").tap();
+  await expect(page.locator(".word")).toHaveText(words[41].word);
+  await expect(page.locator(".studycount")).toContainText("1 / 20");
+});

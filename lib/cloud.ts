@@ -83,7 +83,7 @@ async function payload(owner: string, key: string, secret: string) {
   return personalBook.parse(data.dataset);
 }
 
-async function changes(library: Library) {
+async function changes(library: Library, signal?: AbortSignal) {
   const { state, user, book } = library;
   if (!user || !book) return library;
   let cursor = library.cursor;
@@ -96,7 +96,10 @@ async function changes(library: Library) {
     const params = new URLSearchParams({ key: book, after: cursor });
     if (target) params.set("target", target);
     else if (state.revision) params.set("since", state.revision);
-    const res = await fetch("/api/study?" + params, { cache: "no-store" });
+    const res = await fetch("/api/study?" + params, {
+      cache: "no-store",
+      signal,
+    });
     if (res.status === 401) throw new SessionChanged();
     if (res.status === 409) throw new Conflict();
     if (!res.ok) throw new Error("Sync unavailable");
@@ -142,11 +145,14 @@ async function changes(library: Library) {
   return { ...library, state: next, cursor };
 }
 
-export async function refresh(library: Library): Promise<Library> {
+export async function refresh(
+  library: Library,
+  signal?: AbortSignal,
+): Promise<Library> {
   // A simultaneous edit invalidates a multi-page snapshot. Retry from the
   // original verified checkpoint; never publish half of a restored history.
   for (let i = 0; i < 3; i++) {
-    const next = await changes(library);
+    const next = await changes(library, signal);
     if (next) return next;
   }
   throw new Conflict();
@@ -250,6 +256,7 @@ export async function openLibrary() {
 export async function saveLibrary(
   library: Library,
   change: LibraryChange,
+  signal?: AbortSignal,
 ): Promise<Library> {
   const { state, user, book } = library;
   if (
@@ -262,13 +269,20 @@ export async function saveLibrary(
   }
   if (!user) return { ...library, state: await persist(state, change, "demo") };
   if (!book || change.kind === "activate") throw new SessionChanged();
+  const active = change.profile.active;
+  const historical =
+    change.kind === "edit" &&
+    change.event &&
+    (!active || change.profile.sessions[active]?.id !== change.event.sessionId);
   const res = await fetch("/api/study", {
     method: "PUT",
+    signal,
     headers: mutationHeaders,
     body: JSON.stringify({
       ...(change.kind === "replace"
         ? { ...change, events: change.events.map(packEvent) }
         : change),
+      ...(historical ? { kind: "history" } : {}),
       key: book,
       owner: user.id,
       revision: state.revision || null,

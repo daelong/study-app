@@ -144,6 +144,23 @@ export function pending(profile: Profile, mode: Mode, today: string) {
     ? session
     : undefined;
 }
+// Planning the next set is read-only. Only the learner's explicit start
+// action creates a new session and replaces the completed one.
+export function nextLesson(
+  words: Vocab[],
+  progress: ProgressMap,
+  profile: Profile,
+  today: string,
+  fresh: number,
+) {
+  const current = pending(profile, "new", today);
+  const goalMet = fresh >= Math.min(profile.settings.goal, words.length);
+  const queue =
+    current?.queue ??
+    newQueue(words, progress, profile.settings, goalMet ? 0 : fresh);
+  const word = words[Number(queue[current?.cursor ?? 0]) - 1];
+  return { queue, current, goalMet, word };
+}
 export function openSession(
   profile: Profile,
   mode: Mode,

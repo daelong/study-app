@@ -79,6 +79,10 @@ test("admin publishes once, learners auto-enroll with isolated progress, no uplo
     "aria-valuenow",
     "1",
   );
+  await expect(other.locator(".shell")).toHaveAttribute(
+    "data-pending-ratings",
+    "0",
+  );
   await nav(other, "홈");
   await nav(other, "설정");
   await expect(button(other, "JSON 등록")).toHaveCount(0);
@@ -144,6 +148,10 @@ test("conflicting devices cannot overwrite the newer revision", async ({
     "aria-valuenow",
     "1",
   );
+  await expect(other.locator(".shell")).toHaveAttribute(
+    "data-pending-ratings",
+    "0",
+  );
   await button(page, "30개").click();
   await expect(page.getByRole("status")).toContainText("다른 기기");
   await nav(page, "홈");
@@ -207,6 +215,10 @@ test("admin edition replacement, collision protection and reactivation", async (
   await expect(page.getByRole("progressbar")).toHaveAttribute(
     "aria-valuenow",
     "1",
+  );
+  await expect(page.locator(".shell")).toHaveAttribute(
+    "data-pending-ratings",
+    "0",
   );
   await nav(page, "홈");
   await nav(page, "설정");
@@ -333,6 +345,10 @@ test("encrypted private cache avoids repeated books and history, repairs damage 
     "aria-valuenow",
     "1",
   );
+  await expect(page.locator(".shell")).toHaveAttribute(
+    "data-pending-ratings",
+    "0",
+  );
   await nav(page, "홈");
   await expect(page.locator(".big")).toContainText("1 / 20개");
   expect(await cacheEntries(page)).toEqual({ count: 3, sealed: true });
@@ -377,6 +393,10 @@ test("encrypted private cache avoids repeated books and history, repairs damage 
     "aria-valuenow",
     "2",
   );
+  await expect(page.locator(".shell")).toHaveAttribute(
+    "data-pending-ratings",
+    "0",
+  );
 });
 
 test("remote deltas, profile only, paged replacement, restart in flight, reset", async ({
@@ -397,6 +417,10 @@ test("remote deltas, profile only, paged replacement, restart in flight, reset",
     "aria-valuenow",
     "1",
   );
+  await expect(page.locator(".shell")).toHaveAttribute(
+    "data-pending-ratings",
+    "0",
+  );
   await nav(page, "홈");
   const other = await browser.newPage({ baseURL: "http://127.0.0.1:3168" });
   await other.goto("/");
@@ -408,6 +432,10 @@ test("remote deltas, profile only, paged replacement, restart in flight, reset",
   await expect(other.getByRole("progressbar")).toHaveAttribute(
     "aria-valuenow",
     "2",
+  );
+  await expect(other.locator(".shell")).toHaveAttribute(
+    "data-pending-ratings",
+    "0",
   );
   const reloadChange = async () => {
     const received = page.waitForResponse((r) =>
@@ -498,7 +526,7 @@ test("remote deltas, profile only, paged replacement, restart in flight, reset",
   await other.close();
 });
 
-test("flips are local, a slow save previews the next word and a failed grade rolls back", async ({
+test("flips are local, consecutive grades stay enabled during a slow write and retry in order", async ({
   page,
 }) => {
   const owner = randomUUID();
@@ -536,31 +564,32 @@ test("flips are local, a slow save previews the next word and a failed grade rol
   try {
     await button(page, "애매함").tap();
     await expect(word).toHaveText("second");
-    await expect(button(page, "암기함")).toBeDisabled();
-    await expect(page.getByText("저장 중")).toBeVisible();
+    await expect(button(page, "암기함")).toBeEnabled();
+    await expect(button(page, "애매함")).toBeEnabled();
+    await expect(page.getByText("저장 중")).toHaveCount(0);
     await face.tap();
     await expect(page.locator(".answer")).toBeVisible();
-    await face.press("ArrowRight");
-    await expect(word).toHaveText("second");
+    await button(page, "암기함").tap();
+    await expect(word).toHaveText("third");
+    await expect(page.locator(".shell")).toHaveAttribute(
+      "data-pending-ratings",
+      "2",
+    );
+    await expect(page.getByRole("progressbar")).toHaveAttribute(
+      "aria-valuenow",
+      "2",
+    );
+    await expect(button(page, "이전")).toBeEnabled();
     expect(writes).toEqual(["hard"]);
   } finally {
     release();
   }
-  await expect(button(page, "암기함")).toBeEnabled();
-  await expect(face).toHaveAttribute("aria-expanded", "true");
-  await face.press("ArrowRight");
-  await expect(page.locator(".toast")).toContainText(
-    "서버에 저장하지 못했어요",
-  );
-  await expect(word).toHaveText("second");
-  await expect(page.getByRole("progressbar")).toHaveAttribute(
-    "aria-valuenow",
-    "1",
-  );
-  await button(page, "알림 닫기").click();
-  await face.press("ArrowRight");
+  await expect.poll(() => writes.length).toBeGreaterThanOrEqual(2);
   await expect(word).toHaveText("third");
-  await expect(button(page, "암기함")).toBeEnabled();
+  await expect(page.locator(".shell")).toHaveAttribute(
+    "data-pending-ratings",
+    "0",
+  );
   await nav(page, "홈");
   await button(page, "이어하기").click();
   await expect(word).toHaveText("third");
@@ -589,4 +618,224 @@ test("flips are local, a slow save previews the next word and a failed grade rol
   await page.reload();
   await nav(page, "복습");
   await expect(button(page, "애매한 단어 0개")).toBeDisabled();
+});
+
+async function beginQueueTest(page: Page) {
+  await page.goto("/");
+  const owner = randomUUID();
+  await login(page, owner);
+  await button(page, "JSON 파일로 등록하기").waitFor();
+  page.once("dialog", (d) => d.accept());
+  await page
+    .locator("input[type=file]")
+    .setInputFiles(asFile(makeBook("연속 평가")));
+  await button(page, "오늘 학습 시작").click();
+  await expect(page.locator(".studycount b")).toHaveText("1");
+  return owner;
+}
+
+async function journalInfo(page: Page) {
+  return page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("voca-study-outbox");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      const rows = await new Promise<
+        { sealed: { iv: Uint8Array; data: ArrayBuffer } }[]
+      >((resolve, reject) => {
+        const req = db.transaction("ratings").objectStore("ratings").getAll();
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      return {
+        count: rows.length,
+        sealed: rows.every(
+          (row) =>
+            row.sealed.iv instanceof Uint8Array &&
+            row.sealed.data instanceof ArrayBuffer &&
+            !JSON.stringify(row).includes("rating"),
+        ),
+      };
+    } finally {
+      db.close();
+    }
+  });
+}
+
+test("all 20 grades, including the last, survive a failed network, reload and cache eviction", async ({
+  page,
+}) => {
+  await beginQueueTest(page);
+  let online = false;
+  const sent: string[] = [];
+  await page.route("**/api/study", async (r) => {
+    if (!online) return r.fulfill({ status: 503, body: "{}" });
+    const { event } = r.request().postDataJSON();
+    sent.push(event.wordId + event.rating);
+    await r.continue();
+  });
+  const expected: string[] = [];
+  for (let i = 1; i <= 20; i++) {
+    await expect(page.locator(".studycount b")).toHaveText(String(i));
+    await button(page, i % 2 ? "애매함" : "암기함").tap();
+    expected.push(String(i).padStart(4, "0") + (i % 2 ? "hard" : "good"));
+  }
+  await expect(page.getByText("신규 학습 완료")).toBeVisible();
+  await expect(page.locator(".finish .hard strong")).toHaveText("10");
+  await expect(page.locator(".finish .good strong")).toHaveText("10");
+  expect(await journalInfo(page)).toEqual({ count: 20, sealed: true });
+  await cacheEntries(page, "clear");
+  await page.reload();
+  await expect(page.locator(".finish .good strong")).toHaveText("10");
+  await expect(page.locator(".shell")).toHaveAttribute(
+    "data-pending-ratings",
+    "20",
+  );
+  await expect(page.getByText(/동기화 재시도/)).toBeVisible();
+  online = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.locator(".shell")).toHaveAttribute(
+    "data-pending-ratings",
+    "0",
+    { timeout: 15000 },
+  );
+  expect(sent).toEqual(expected);
+  expect((await journalInfo(page)).count).toBe(0);
+  await cacheEntries(page, "clear");
+  await page.goto("/");
+  await expect(page.locator(".big")).toContainText("20 / 20개");
+  await nav(page, "복습");
+  await expect(button(page, "애매한 단어 10개")).toBeEnabled();
+});
+
+test("a lost acknowledgement cannot duplicate grades or drop the following grade", async ({
+  page,
+}) => {
+  await beginQueueTest(page);
+  const ids: string[] = [];
+  await page.route("**/api/study", async (route) => {
+    const event = route.request().postDataJSON().event;
+    ids.push(event.wordId);
+    if (ids.length === 1) {
+      const saved = await route.fetch();
+      expect(saved.status()).toBe(200);
+      return route.fulfill({ status: 503, body: "{}" });
+    }
+    await route.continue();
+  });
+  await button(page, "암기함").tap();
+  await expect(page.locator(".studycount b")).toHaveText("2");
+  await button(page, "애매함").tap();
+  await expect(page.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "2",
+  );
+  await expect(page.locator(".shell")).toHaveAttribute(
+    "data-pending-ratings",
+    "0",
+  );
+  expect(ids).toEqual(["0001", "0001", "0002"]);
+  await cacheEntries(page, "clear");
+  await page.goto("/");
+  await expect(page.locator(".big")).toContainText("2 / 20개");
+  await button(page, "전체 보기").click();
+  await expect(page.getByRole("dialog")).toContainText("신규 2개 · 복습 0회");
+});
+
+test("journal transaction failure never advances an unsaved grade", async ({
+  page,
+}) => {
+  await beginQueueTest(page);
+  await page.evaluate(() => {
+    const add = IDBObjectStore.prototype.add;
+    IDBObjectStore.prototype.add = function (...args: Parameters<typeof add>) {
+      if (this.name === "ratings")
+        throw new DOMException("Full", "QuotaExceededError");
+      return add.apply(this, args);
+    };
+  });
+  await button(page, "암기함").tap();
+  await expect(page.locator(".toast")).toContainText(
+    "기기에 기록을 저장하지 못했어요",
+  );
+  await expect(page.locator(".studycount b")).toHaveText("1");
+  await page.reload();
+  await expect(page.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "0",
+  );
+  expect((await journalInfo(page)).count).toBe(0);
+});
+
+test("a remote change while offline preserves the other device's settings and local grades", async ({
+  page,
+  browser,
+}) => {
+  const owner = await beginQueueTest(page);
+  let allow = false;
+  await page.route("**/api/study", (r) =>
+    allow ? r.continue() : r.fulfill({ status: 503, body: "{}" }),
+  );
+  await button(page, "애매함").tap();
+  await expect(page.locator(".studycount b")).toHaveText("2");
+  await button(page, "암기함").tap();
+  await expect(page.locator(".studycount b")).toHaveText("3");
+  const other = await browser.newPage({ baseURL: "http://127.0.0.1:3168" });
+  await other.goto("/");
+  await login(other, owner);
+  await nav(other, "설정");
+  await button(other, "30개").click();
+  await expect(button(other, "30개")).toHaveAttribute("aria-pressed", "true");
+  allow = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.locator(".shell")).toHaveAttribute(
+    "data-pending-ratings",
+    "0",
+  );
+  await other.goto("/");
+  await expect(other.locator(".big")).toContainText("2 / 30개");
+  await nav(other, "복습");
+  await expect(button(other, "애매한 단어 1개")).toBeEnabled();
+  await other.close();
+});
+
+test("sign-out keeps unsent grades encrypted and separate from the next learner", async ({
+  page,
+}) => {
+  const owner = await beginQueueTest(page);
+  let online = false;
+  const sent: string[] = [];
+  await page.route("**/api/study", (r) => {
+    if (!online) return r.fulfill({ status: 503, body: "{}" });
+    sent.push(r.request().postDataJSON().owner);
+    return r.continue();
+  });
+  await button(page, "애매함").tap();
+  await expect(page.locator(".studycount b")).toHaveText("2");
+  await nav(page, "홈");
+  await nav(page, "설정");
+  await button(page, "로그아웃").click();
+  await expect(button(page, "Google로 로그인")).toBeVisible();
+  expect(await journalInfo(page)).toEqual({ count: 1, sealed: true });
+  online = true;
+  await login(page, randomUUID(), owner);
+  await expect(page.locator(".big")).toContainText("0 / 20개");
+  await expect(page.locator(".shell")).toHaveAttribute(
+    "data-pending-ratings",
+    "0",
+  );
+  expect(sent).toEqual([]);
+  await nav(page, "설정");
+  await button(page, "로그아웃").click();
+  await expect(button(page, "Google로 로그인")).toBeVisible();
+  await login(page, owner);
+  await expect(page.locator(".big")).toContainText("1 / 20개");
+  await expect(page.locator(".shell")).toHaveAttribute(
+    "data-pending-ratings",
+    "0",
+  );
+  expect(sent).toEqual([owner]);
+  expect((await journalInfo(page)).count).toBe(0);
 });

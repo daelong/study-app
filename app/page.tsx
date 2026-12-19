@@ -13,36 +13,24 @@ import { useApp } from "@/components/context";
 import {
   addDays,
   dayLabel,
-  newQueue,
   pending,
   complete,
   sessionCounts,
 } from "@/lib/engine";
-import { Meter, Modal } from "@/components/shared";
+import { LessonButton, Meter, Modal, useNextLesson } from "@/components/shared";
 import { useState } from "react";
 import { ratingLabels } from "@/lib/schema";
 
 export default function Home() {
-  const {
-    dataset,
-    profile,
-    progress,
-    stats,
-    today,
-    start,
-    events,
-    account,
-    daily,
-  } = useApp();
+  const { dataset, profile, stats, today, events, account, daily } = useApp();
   const { words } = dataset;
   const goal = Math.min(profile.settings.goal, words.length);
-  const fresh = newQueue(words, progress, profile.settings, stats.fresh);
-  const current = pending(profile, "new", today);
+  const lesson = useNextLesson();
   const other =
     profile.active && profile.active !== "new"
       ? pending(profile, profile.active, today)
       : null;
-  const next = words[Number(current?.queue[current.cursor] ?? fresh[0]) - 1];
+  const next = lesson.word;
   const [history, showHistory] = useState(false);
   const percent = Math.min(100, Math.round((stats.fresh / goal) * 100));
   const date = new Date(today + "T00:00Z");
@@ -67,9 +55,14 @@ export default function Home() {
       <section className="hero panel">
         <div className="row">
           <div>
-            <p>신규 단어 목표</p>
+            <p>{lesson.goalMet ? "오늘 목표 달성" : "신규 단어 목표"}</p>
             <div className="big">
-              {stats.fresh} <span>/ {goal}개</span>
+              {Math.min(stats.fresh, goal)} <span>/ {goal}개</span>
+              {stats.fresh > goal && (
+                <small className="extra-count">
+                  추가 {stats.fresh - goal}개
+                </small>
+              )}
             </div>
             {next ? (
               <p className="course">
@@ -95,10 +88,7 @@ export default function Home() {
           </div>
         </div>
         {next ? (
-          <button className="primary" onClick={() => start("new", fresh)}>
-            {current ? "이어하기" : "오늘 학습 시작"}
-            <ArrowRight />
-          </button>
+          <LessonButton lesson={lesson} />
         ) : (
           <Link className="primary" href="/review">
             복습하기
@@ -115,8 +105,9 @@ export default function Home() {
           </b>
         </Link>
       )}
-      {!next && last && complete(last) && last.studyDate === today && (
+      {last && complete(last) && last.studyDate === today && (
         <div className="panel compact row">
+          <span className="muted text-sm">최근 학습</span>
           {sessionCounts(last, events).map(({ rating, count }) => (
             <span key={rating}>
               {ratingLabels[rating]} <b>{count}</b>

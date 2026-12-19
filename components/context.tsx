@@ -9,6 +9,8 @@ export type AppState = Omit<Snapshot, "dataset"> & {
   today: string;
   stats: ReturnType<typeof summary>;
   busy: boolean;
+  waiting: number;
+  retrying: boolean;
   save: (change: Change) => Promise<boolean>;
   edit: (profile: Profile) => Promise<boolean>;
   start: (mode: Mode, queue: string[]) => void;

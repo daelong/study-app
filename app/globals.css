@@ -464,6 +464,18 @@ nav svg {
   color: #d0ece7;
   font-weight: 550;
 }
+.extra-count {
+  display: inline-block;
+  padding: 4px 8px;
+  margin-left: 10px;
+  border-radius: 10px;
+  background: #ffda84;
+  color: #164b45;
+  font-weight: 680;
+  font-size: 14px;
+  letter-spacing: normal;
+  vertical-align: middle;
+}
 .course {
   display: flex;
   align-items: center;
@@ -597,6 +609,20 @@ nav svg {
 .saving {
   font-size: 13px;
   gap: 4px;
+}
+.sync-warning {
+  display: block;
+  margin: 10px auto 0;
+  border-radius: 12px;
+  padding: 8px 14px;
+  background: var(--cream);
+  color: var(--amber);
+  font-size: 14px;
+}
+.saving.retry {
+  color: var(--amber);
+  min-height: 44px;
+  margin-block: -10px;
 }
 .studycount b {
   color: var(--accent);

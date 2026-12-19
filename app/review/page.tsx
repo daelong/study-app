@@ -1,6 +1,7 @@
 "use client";
 import { useApp } from "@/components/context";
-import { newQueue, pending } from "@/lib/engine";
+import { pending } from "@/lib/engine";
+import { LessonButton, useNextLesson } from "@/components/shared";
 import {
   CircleCheck,
   RotateCcw,
@@ -13,13 +14,8 @@ import {
 import Link from "next/link";
 
 export default function Review() {
-  const { today, profile, dataset, progress, stats, start } = useApp();
-  const fresh = newQueue(
-    dataset.words,
-    progress,
-    profile.settings,
-    stats.fresh,
-  );
+  const { today, profile, stats, start } = useApp();
+  const lesson = useNextLesson();
   const inProgress = pending(profile, "review", today);
   return (
     <main className="page space-y-4">
@@ -46,11 +42,7 @@ export default function Review() {
                 ? "다음 복습일은 " + stats.next + "이에요."
                 : "학습한 단어가 복습일에 맞춰 여기에 나타나요."}
             </p>
-            {fresh.length > 0 && (
-              <button className="primary" onClick={() => start("new", fresh)}>
-                오늘의 학습으로
-              </button>
-            )}
+            <LessonButton lesson={lesson} />
           </>
         )}
       </section>

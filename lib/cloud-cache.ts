@@ -8,7 +8,7 @@ import {
   unpackEvent,
 } from "./cloud-schema";
 import type { Snapshot } from "./db";
-import type { Dataset } from "./schema";
+import type { Dataset, ReviewEvent } from "./schema";
 
 // The key is delivered via an authenticated, no-store response. Only ciphertext
 // goes into this separate cache, never the guest database or localStorage.
@@ -238,5 +238,72 @@ export async function clearCloudCache() {
     }
   } catch {
     /* the authenticated key is also discarded on navigation */
+  }
+}
+
+// Unlike the disposable cache, this journal is the only copy of unconfirmed
+// ratings. Keep it separate from cache eviction, repair and sign-out.
+interface JournalDB extends DBSchema {
+  ratings: {
+    key: number;
+    value: { ownerBook: string; sealed: Sealed; seq?: number };
+    indexes: { ownerBook: string };
+  };
+}
+function journal() {
+  return openDB<JournalDB>("voca-study-outbox", 1, {
+    upgrade(db) {
+      const store = db.createObjectStore("ratings", {
+        keyPath: "seq",
+        autoIncrement: true,
+      });
+      store.createIndex("ownerBook", "ownerBook");
+    },
+  });
+}
+
+export type PendingRating = { seq: number; event: ReviewEvent };
+
+export async function pendingRatings(
+  scope: CacheScope,
+): Promise<PendingRating[]> {
+  const db = await journal();
+  try {
+    const entries = await db.getAllFromIndex("ratings", "ownerBook", scope.id);
+    return await Promise.all(
+      entries.map(async ({ seq, sealed }) => ({
+        seq: seq!,
+        event: unpackEvent.parse(await unseal(scope, "rating", sealed)),
+      })),
+    );
+  } finally {
+    db.close();
+  }
+}
+
+export async function storeRating(scope: CacheScope, event: ReviewEvent) {
+  const sealed = await seal(scope, "rating", packEvent(event));
+  const db = await journal();
+  try {
+    const tx = db.transaction("ratings", "readwrite", { durability: "strict" });
+    const [seq] = await Promise.all([
+      tx.store.add({ ownerBook: scope.id, sealed }),
+      tx.done,
+    ]);
+    return { seq, event };
+  } finally {
+    db.close();
+  }
+}
+
+export async function forgetRating(scope: CacheScope, seq: number) {
+  const db = await journal();
+  try {
+    const tx = db.transaction("ratings", "readwrite");
+    const row = await tx.store.get(seq);
+    if (row?.ownerBook === scope.id) await tx.store.delete(seq);
+    await tx.done;
+  } finally {
+    db.close();
   }
 }
