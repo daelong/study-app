@@ -864,6 +864,11 @@ test("AI examples require sign-in and an explicit request, then sync privately",
         exampleEn: "A diligent clerk checked each form before the deadline.",
         translationKo: "근면한 직원이 마감 전에 각 서류를 확인했다.",
         meaningKo: "성실한",
+        review: {
+          changed: ["meaningKo", "translationKo"],
+          references: ["2025 지방직 B형 2번 · 어휘"],
+          styleOnly: true,
+        },
       },
     });
   });
@@ -871,11 +876,19 @@ test("AI examples require sign-in and an explicit request, then sync privately",
   await expect(dialog.getByLabel("영어 예문 선택")).toHaveValue(
     /diligent clerk/,
   );
-  await expect(dialog.getByLabel("뜻 선택")).toHaveValue("근면한");
+  await expect(dialog.getByLabel("뜻 선택")).toHaveValue("성실한");
+  await expect(dialog.getByText(/AI 검수로 뜻·해석 수정 완료/)).toBeVisible();
+  await expect(
+    dialog.getByText(/유형만 참고 · 2025 지방직 B형 2번/),
+  ).toBeVisible();
+  await dialog.getByLabel("뜻 선택").fill("부지런한");
+  await expect(dialog.getByText(/AI 검수로/)).toHaveCount(0);
+  await dialog.getByLabel("뜻 선택").fill("성실한");
   if (process.env.CAPTURE)
     await page.screenshot({ path: "tmp/" + browserName + "-ai-note.png" });
   await button(page, "저장").click();
   await expect(page.locator(".note-card")).toContainText("각 서류를 확인했다");
+  await expect(page.locator(".note-card")).toContainText("성실한");
   await page.reload();
   await button(page, "모르는 단어 1").click();
   await expect(page.locator(".note-card")).toContainText("diligent");

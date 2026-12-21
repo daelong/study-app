@@ -14,7 +14,8 @@ import { mutationHeaders } from "@/lib/cloud";
 import { noteSuggestions } from "@/lib/expressions";
 import {
   exampleRequest,
-  generatedExample,
+  reviewedExample,
+  type ReviewedExample,
   noteLimits,
   termPattern,
   wordKey,
@@ -146,12 +147,19 @@ const messages: Record<string, string> = {
   daily_limit: "오늘의 AI 생성 한도를 다 썼어요. 내일 다시 시도해 주세요.",
   invalid_example:
     "입력한 단어가 포함된 예문과 해석을 받지 못했어요. 직접 입력하거나 다시 생성해 주세요.",
+  review_failed:
+    "AI가 검수를 마치지 못해 초안을 적용하지 않았어요. 직접 입력하거나 다시 생성해 주세요.",
   provider:
     "Ollama Cloud에서 예문을 받지 못했어요. API 키와 사용 한도를 확인해 주세요.",
 };
 
 type Details = Omit<WordNote, "word">;
 const blank = { meaningKo: "", exampleEn: "", translationKo: "" };
+const fieldLabels = {
+  meaningKo: "뜻",
+  exampleEn: "예문",
+  translationKo: "해석",
+};
 
 export function NoteEditor({
   word: initialWord,
@@ -176,7 +184,7 @@ export function NoteEditor({
   const [index, setIndex] = useState(0);
   const [error, setError] = useState("");
   const [generating, setGenerating] = useState(false);
-  const [generated, setGenerated] = useState(false);
+  const [generated, setGenerated] = useState<ReviewedExample | null>(null);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
   const suggestions = useMemo(() => suggest(word), [suggest, word]);
@@ -192,6 +200,13 @@ export function NoteEditor({
     (n) => n.word !== original?.word && wordKey(n.word) === wordKey(word),
   );
   const locked = busy || generating;
+  const review =
+    generated &&
+    generated.meaningKo === meaningKo &&
+    generated.exampleEn === exampleEn &&
+    generated.translationKo === translationKo
+      ? generated.review
+      : null;
 
   async function generate() {
     if (!user || !input.success || locked || request.current) return;
@@ -216,9 +231,13 @@ export function NoteEditor({
         );
         return;
       }
-      const result = generatedExample.parse(data);
-      setFields({ ...result, meaningKo: meaningKo.trim() || result.meaningKo });
-      setGenerated(true);
+      const result = reviewedExample.parse(data);
+      setFields({
+        meaningKo: result.meaningKo,
+        exampleEn: result.exampleEn,
+        translationKo: result.translationKo,
+      });
+      setGenerated(result);
     } catch {
       if (!controller.signal.aborted)
         setError("생성 요청을 완료하지 못했어요. 연결을 확인해 주세요.");
@@ -310,7 +329,7 @@ export function NoteEditor({
               if (wordKey(word) !== wordKey(next)) {
                 setIndex(0);
                 if (generated) setFields({});
-                setGenerated(false);
+                setGenerated(null);
               }
               setError("");
               setWord(next);
@@ -349,7 +368,7 @@ export function NoteEditor({
                       ? {}
                       : { meaningKo: fields.meaningKo },
                   );
-                  setGenerated(false);
+                  setGenerated(null);
                   setError("");
                 }}
               >
@@ -400,15 +419,25 @@ export function NoteEditor({
             >
               <Sparkles size={17} />
               {generating
-                ? "예문 생성 중…"
+                ? "예문 생성·검수 중…"
                 : generated
                   ? "다시 생성"
                   : "AI 예문 생성"}
             </button>
             <p className="muted text-sm" aria-live="polite">
-              {generated
-                ? "AI가 작성한 예문과 해석을 확인한 뒤 저장하세요."
-                : "생성할 때만 단어와 뜻을 Ollama Cloud로 보내요. API 키 소유자에게 사용료가 부과돼요."}
+              {review && !generating ? (
+                <>
+                  {review.changed.length
+                    ? `AI 검수로 ${review.changed.map((field) => fieldLabels[field]).join("·")} 수정 완료`
+                    : "AI 검수 완료"}
+                  {" · 저장 전 확인해 주세요."}
+                  <br />
+                  {review.styleOnly ? "유형만 참고" : "문맥 참고"} ·{" "}
+                  {review.references.join(" / ")}
+                </>
+              ) : (
+                "단어와 뜻을 Ollama Cloud로 보내 예문을 만들고 검수해요. 키 소유자에게 최대 2회분의 사용료가 부과돼요."
+              )}
             </p>
           </div>
         ) : (
