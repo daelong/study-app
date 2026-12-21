@@ -645,22 +645,25 @@ nav svg {
   touch-action: pan-y pinch-zoom;
   box-shadow: 0 6px 24px #10283806;
 }
-.flash:not(.open) {
-  padding-block: 82px;
-}
 .wordhead {
-  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
 }
 .face {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   border-radius: 12px;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 6px;
+  align-items: flex-start;
+  text-align: left;
+  gap: 4px;
 }
 .word {
-  font-size: clamp(36px, 10vw, 44px);
+  font-size: clamp(26px, 7.6vw, 34px);
   line-height: 1.15;
   word-break: normal;
   max-width: 100%;
@@ -669,19 +672,14 @@ nav svg {
 }
 .pos {
   color: var(--sub);
-  font-size: 17px;
-  min-height: 25px;
+  font-size: 14px;
 }
 .sound {
   background: var(--mint);
   color: var(--accent);
-  margin: 14px auto 0;
 }
 .prompt {
-  position: absolute;
-  bottom: 22px;
-  left: 5px;
-  right: 5px;
+  margin-top: 24px;
   color: var(--sub);
   font-size: 15px;
 }
@@ -693,27 +691,66 @@ nav svg {
   min-height: 0;
   padding-top: 32px;
 }
-.open .sound {
-  margin-top: 7px;
-}
 .answer {
+  margin-top: 12px;
   animation: appear 0.16s ease-out;
 }
 .answer h2 {
-  font-size: 25px;
+  font-size: 20px;
   font-weight: 710;
   line-height: 1.45;
   display: block;
-  text-align: center;
-  margin: 21px 0;
 }
 .example {
-  background: var(--fill);
-  border-radius: 15px;
-  padding: 16px 18px;
+  margin-top: 22px;
   text-align: left;
 }
-.example span,
+.expression-nav,
+.example-audio,
+.example-audio .sound {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.expression-nav {
+  justify-content: center;
+  margin: 10px 0 0;
+  font-size: 14px;
+  font-weight: 640;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+.expression-nav + .example {
+  margin-top: 8px;
+}
+.example-audio {
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.example-audio .sound {
+  background: transparent;
+  padding: 0 10px;
+  font-size: 14px;
+  font-weight: 640;
+  border-radius: 12px;
+}
+.example-audio .sound:hover {
+  background: var(--mint);
+}
+.example-audio svg {
+  width: 18px;
+}
+.example mark {
+  background: var(--mint);
+  color: var(--accent);
+  font-weight: 740;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.modal .example {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
 .more b {
   font-size: 14px;
   font-weight: 660;
@@ -724,7 +761,7 @@ nav svg {
 .example-heading {
   margin: -10px -10px 0 0;
 }
-.example-heading :is(span, b) {
+.example-heading b {
   margin-bottom: 0;
 }
 .example-heading .sound {
@@ -736,11 +773,14 @@ nav svg {
   height: 21px;
 }
 .example p[lang] {
-  font-size: 18px;
+  font-size: 19px;
   letter-spacing: 0;
-  line-height: 1.48;
+  line-height: 1.55;
   word-break: normal;
   font-weight: 520;
+}
+.flash .example p[lang] {
+  font-size: clamp(21px, 5.8vw, 26px);
 }
 .translation {
   font-size: 16px;

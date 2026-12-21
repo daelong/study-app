@@ -239,7 +239,7 @@ function Card({ session }: { session: Session }) {
           suppress.current = 0;
           touch.current =
             e.touches.length === 1 &&
-            !(e.target as Element).closest(".sound, details")
+            !(e.target as Element).closest(".sound, .expression-nav, details")
               ? { x: e.touches[0].clientX, y: e.touches[0].clientY }
               : null;
         }}
@@ -264,7 +264,7 @@ function Card({ session }: { session: Session }) {
           }
         }}
         onClick={(e) => {
-          if (!(e.target as HTMLElement).closest("button,details"))
+          if (!(e.target as HTMLElement).closest("button,details,.expression-nav"))
             void toggle();
         }}
       >
@@ -282,17 +282,17 @@ function Card({ session }: { session: Session }) {
             <span className="pos">
               {w.partsOfSpeech.join(", ")}
               {w.posInferred ? " *" : ""}
+              {w.studyGroup && ` · ${w.studyGroup}`}
             </span>
           </button>
           <Speak text={w.word} />
         </div>
-        {revealed ? (
-          <Answer w={w} />
-        ) : (
+        <Answer w={w} revealed={revealed} onSwitch={() => revealed && toggle()} />
+        {!revealed && (
           <div className="prompt">
             <p className="inline">
               <Hand size={17} />
-              카드를 눌러 뜻 확인
+              카드를 눌러 문맥 속 뜻 확인
             </p>
             {!previous && <p>왼쪽으로 밀면 암기함</p>}
           </div>

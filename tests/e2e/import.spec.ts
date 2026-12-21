@@ -2,6 +2,8 @@ import { test, expect, type Page } from "@playwright/test";
 import { readFileSync, existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import type { Dataset } from "../../lib/schema";
+import grade9 from "../../lib/grade9-order.json";
+import { studyExamples } from "../../lib/expressions";
 import { mockSpeech } from "./speech";
 
 const local = "private-output/voca3000.json";
@@ -18,7 +20,12 @@ const nav = (page: Page, name: string) =>
 const input = (page: Page) => page.locator('input[type="file"]');
 function orderedWords() {
   const { words }: Dataset = JSON.parse(readFileSync(local, "utf8"));
-  return words.sort((a, b) => b.examRefs.length - a.examRefs.length);
+  const marked = words
+    .filter((w) => w.examRefs.length)
+    .sort((a, b) => b.examRefs.length - a.examRefs.length);
+  const rest = Object.values(grade9.groups).flat().map((id) => words[id - 1]);
+  expect(rest.every((w) => !w.examRefs.length)).toBe(true);
+  return [...marked, ...rest];
 }
 async function noOverflow(page: Page) {
   expect(
@@ -41,6 +48,16 @@ async function start(page: Page) {
   await input(page).setInputFiles(local);
   await expect(page.locator(".big")).toContainText("/ 20개");
 }
+test("every course word has a complete sentence with a translated expression", () => {
+  const invalid = orderedWords().filter((word) =>
+    studyExamples(word, grade9.bookKey).some((item) =>
+      !/[.?!]$/.test(item.text) || /[#\[\]]/.test(item.text) ||
+      !item.phrase.includes(" ") || !/[가-힣]/.test(item.meaning),
+    ),
+  );
+  expect(invalid.map((word) => word.id)).toEqual([]);
+});
+
 test("admin course import, real cards, reimport, invalid import, backup and recovery", async ({
   page,
   browserName,
@@ -72,13 +89,26 @@ test("admin course import, real cards, reimport, invalid import, backup and reco
     word.word,
   );
   await expect(page.locator(".answer")).toHaveCount(0);
+  await expect(page.locator(".example mark")).toHaveText("a steady water supply");
+  await button(page, "표현 듣기").tap();
+  await expect(page.locator("body")).toHaveAttribute("data-spoken-text", "a steady water supply");
+  await expect(page.locator(".face")).toHaveAttribute("aria-expanded", "false");
   await button(page, "즐겨찾기 추가").tap();
   await expect(button(page, "즐겨찾기 해제")).toBeVisible();
   await page.locator(".face").tap();
-  await expect(page.locator(".example")).toContainText(
-    word.exampleEn ?? word.usage!,
-  );
+  await expect(page.locator(".answer h2")).toHaveText("안정적인 물 공급");
+  await expect(page.locator(".translation")).toContainText("저수지");
+  await button(page, "다음 표현").tap();
+  await expect(page.locator(".example mark")).toHaveText("supply families with blankets");
+  await expect(page.locator(".answer")).toHaveCount(0);
+  await expect(page.locator(".face")).toHaveAttribute("aria-expanded", "false");
+  await button(page, "이전 표현").press("ArrowLeft");
+  await expect(page.locator(".example mark")).toHaveText("a steady water supply");
+  await expect(page.locator(".word")).toHaveText(word.word);
+  await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
+  await page.locator(".face").tap();
   await page.getByText("자세히 보기").tap();
+  await expect(page.locator(".more")).toContainText(word.exampleEn ?? word.usage!);
   await expect(page.locator(".more")).toContainText(word.examRefs.join(", "));
   await noOverflow(page);
   if (process.env.CAPTURE)
@@ -147,7 +177,12 @@ test("all-day search, normalized Korean, pagination, separate DAY practice and w
   await mockSpeech(page);
   await start(page);
   await nav(page, "단어장");
-  await expect(page.getByRole("combobox")).toHaveCount(0);
+  const group = page.getByRole("combobox", { name: "학습 분류" });
+  await group.selectOption("최빈출 단어");
+  await expect(page.locator(".entry").first()).toContainText("1203");
+  await group.selectOption("빈출 숙어");
+  await expect(page.locator(".entry").first()).toContainText("2742");
+  await group.selectOption("");
   await expect(page.locator(".filters button")).toHaveText([
     "전체",
     "미학습",
@@ -161,9 +196,19 @@ test("all-day search, normalized Korean, pagination, separate DAY practice and w
   await button(page, "다음").click();
   await expect(page.locator(".entry").first()).toContainText(words[20].id);
   const search = page.getByRole("searchbox");
+  await search.fill("take a break");
+  await page.locator(".entry").filter({ has: page.getByText("take", { exact: true }) }).click();
+  await expect(page.locator("dialog mark")).toHaveText([
+    "take a break", "take a bus", "take responsibility", "It takes time",
+  ]);
+  await expect(page.locator("dialog .answer h2")).toHaveText([
+    "휴식을 취하다", "버스를 타다", "책임을 지다", "시간이 걸린다",
+  ]);
+  await noOverflow(page);
+  await button(page, "닫기").click();
   await search.fill(words[0].meaningsKo[0].normalize("NFD"));
   await expect(page.locator(".entry").first()).toContainText(words[0].word);
-  const detailed = words.find((w) => w.senses.length)!;
+  const detailed = words.find((w) => w.word === "rate")!;
   await search.fill(detailed.id);
   await page.locator(".entry").click();
   await page.getByText("자세히 보기").tap();
@@ -185,6 +230,8 @@ test("all-day search, normalized Korean, pagination, separate DAY practice and w
   await expect(page.locator(".entry")).toContainText(phrase.word);
   await search.fill("3000");
   await page.locator(".entry").click();
+  await expect(page.locator("dialog mark")).toHaveText(phrase.usage!);
+  await page.getByText("자세히 보기").tap();
   await expect(page.getByRole("dialog")).toContainText(phrase.usage!);
   await button(page, "용례 듣기").tap();
   await expect(page.locator("body")).toHaveAttribute(
@@ -216,7 +263,9 @@ test("all-day search, normalized Korean, pagination, separate DAY practice and w
     await expect(page.locator(".word")).toHaveText(words[2980 + i].word);
   }
   await page.locator(".face").click();
-  await expect(page.locator(".example")).toContainText("용례");
+  await expect(page.locator(".example")).toContainText(
+    words[2994].exampleEn ?? words[2994].usage!,
+  );
   await noOverflow(page);
   if (process.env.CAPTURE)
     await page.screenshot({
@@ -247,6 +296,8 @@ test("all-day search, normalized Korean, pagination, separate DAY practice and w
   for (const w of [longest, longestExample]) {
     await search.fill(w.id);
     await page.locator(".entry").first().click();
+    await expect(page.locator("dialog mark").first()).toBeVisible();
+    await page.getByText("자세히 보기").tap();
     await expect(page.getByRole("dialog")).toContainText(
       w.exampleEn ?? w.usage!,
     );

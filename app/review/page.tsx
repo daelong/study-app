@@ -33,7 +33,7 @@ function DayPractice() {
             const marked = batch.filter((b) => b.examRefs.length).length;
             const topic = marked
               ? `기출 어휘 ${marked}개`
-              : [...new Set(batch.map((b) => b.category))].join(" / ");
+              : [...new Set(batch.map((b) => b.studyGroup ?? b.category))].join(" / ");
             const learned = batch.filter((b) => progress[b.id]).length;
             return (
               <button

@@ -1,3 +1,4 @@
+import grade9 from "./grade9-order.json";
 import {
   backupSchema,
   type Session,
@@ -111,11 +112,32 @@ export function summary(
     reviews: todayEvents.length - fresh,
   };
 }
-// Keep the imported order and IDs intact for exports and saved progress.
-export function studyOrder(words: Vocab[]): Vocab[] {
-  return [...words]
-    .sort((a, b) => b.examRefs.length - a.examRefs.length)
-    .map((word, index) => ({ ...word, day: Math.floor(index / 20) + 1 }));
+// These IDs belong to one edition. Recommendations never count as exam references.
+const recommendations = new Map<number, { group: string; rank: number }>();
+for (const [group, ids] of Object.entries(grade9.groups)) {
+  for (const id of ids)
+    recommendations.set(id, { group, rank: recommendations.size });
+}
+export type StudyWord = Vocab & { studyGroup?: string };
+export function studyOrder(words: Vocab[], book?: string | null): StudyWord[] {
+  const ranked = book === grade9.bookKey;
+  return words
+    .map((word) => {
+      const refs = word.examRefs.length;
+      const pick =
+        ranked && !refs ? recommendations.get(Number(word.id)) : undefined;
+      return {
+        word,
+        rank: pick?.rank ?? -refs,
+        studyGroup: refs ? "기출 확인" : pick?.group,
+      };
+    })
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ word, studyGroup }, index) => ({
+      ...word,
+      day: Math.floor(index / 20) + 1,
+      studyGroup,
+    }));
 }
 export function newQueue(
   words: Vocab[],
@@ -153,7 +175,7 @@ export function pending(profile: Profile, mode: Mode, today: string) {
 // Planning the next set is read-only. Only the learner's explicit start
 // action creates a new session and replaces the completed one.
 export function nextLesson(
-  words: Vocab[],
+  words: StudyWord[],
   progress: ProgressMap,
   profile: Profile,
   today: string,
@@ -176,7 +198,11 @@ export function openSession(
   id: string,
 ): Profile {
   const previous = pending(profile, mode, today);
-  const resume = previous && (mode !== "day" || previous.queue[0] === queue[0]);
+  const resume =
+    previous &&
+    (mode !== "day" ||
+      (previous.queue.length === queue.length &&
+        previous.queue.every((wordId, i) => wordId === queue[i])));
   const s = resume
     ? previous
     : {

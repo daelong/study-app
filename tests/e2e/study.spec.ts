@@ -43,6 +43,9 @@ test("ten sample cards: hide, swipe, navigate, resume, deduplicate and practise 
   await sample(page);
   const word = page.locator(".word");
   const face = page.locator(".face");
+  await expect(page.locator(".example p[lang]")).toHaveText(demo.words[0].exampleEn!);
+  await expect(page.locator(".example mark")).toHaveText("in my sketchbook");
+  await expect(page.locator(".answer")).toHaveCount(0);
   await expect(
     page.getByText(demo.words[0].meaningsKo[0], { exact: true }),
   ).toHaveCount(0);
@@ -60,9 +63,8 @@ test("ten sample cards: hide, swipe, navigate, resume, deduplicate and practise 
   await expect(face).toHaveAttribute("aria-expanded", "false");
   await button(page, "알림 닫기").click();
   await page.locator(".prompt").tap();
-  await expect(page.locator(".answer h2")).toHaveText(
-    demo.words[0].meaningsKo[0],
-  );
+  await expect(page.locator(".answer h2")).toHaveText("내 스케치북에");
+  await expect(page.locator(".translation")).toHaveText(demo.words[0].translationKo!);
   await face.tap();
   await expect(face).toHaveAttribute("aria-expanded", "false");
   await page.locator(".flash").evaluate((card) => {

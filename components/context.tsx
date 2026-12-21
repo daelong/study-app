@@ -2,11 +2,11 @@
 import { createContext, useContext } from "react";
 import type { Snapshot, Change } from "@/lib/db";
 import type { Dataset, Mode, Profile } from "@/lib/schema";
-import { summary } from "@/lib/engine";
+import { summary, type StudyWord } from "@/lib/engine";
 export type AppState = Omit<Snapshot, "dataset"> & {
   account: import("./account").AccountActions;
   dataset: Dataset;
-  studyWords: Dataset["words"];
+  studyWords: StudyWord[];
   today: string;
   stats: ReturnType<typeof summary>;
   busy: boolean;

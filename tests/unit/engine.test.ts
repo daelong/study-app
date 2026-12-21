@@ -23,6 +23,7 @@ import {
   type Session,
 } from "../../lib/schema";
 import { demo } from "../../lib/demo";
+import grade9 from "../../lib/grade9-order.json";
 
 const today = "2026-12-17";
 const now = Date.parse(today + "T14:59:59.999Z");
@@ -191,6 +192,39 @@ test("exam references rank words stably and regroup days without changing the so
   expect(
     newQueue(words, progress, { ...defaultSettings, startDay: 2 }, 0)[0],
   ).toBe("0018");
+});
+test("only the matching edition ranks unmarked words and keeps basic words last", () => {
+  const ids = Object.values(grade9.groups).flat();
+  expect(new Set(ids).size).toBe(2801);
+  expect(ids).toHaveLength(2801);
+  expect(ids.every((id) => Number.isInteger(id) && id >= 1 && id <= 3000)).toBe(true);
+  const source = [1, 2, 33, 151, 1201, 1203, 2742].map((id) => ({
+    ...demo.words[0],
+    id: String(id).padStart(4, "0"),
+    examRefs: id === 151 ? ["국25-02"] : [],
+  }));
+  const ordered = studyOrder(source, grade9.bookKey);
+  expect(ordered.map((w) => [w.id, w.studyGroup])).toEqual([
+    ["0151", "기출 확인"],
+    ["1203", "최빈출 단어"],
+    ["1201", "빈출 단어"],
+    ["2742", "빈출 숙어"],
+    ["0033", "출제 예상 어휘"],
+    ["0002", "출제 예상 어휘"],
+    ["0001", "출제 예상 어휘"],
+  ]);
+  expect(ordered.slice(1).every((w) => !w.examRefs.length)).toBe(true);
+  expect(studyOrder(source, "other")[1]).toMatchObject({
+    id: "0001",
+    studyGroup: undefined,
+  });
+});
+test("DAY practice only resumes when the entire selection still matches", () => {
+  const ids = ["0001", "0002"];
+  const profile = openSession(emptyProfile(), "day", ids, today, "old");
+  expect(openSession(profile, "day", [...ids], today, "new").sessions.day?.id).toBe("old");
+  const changed = openSession(profile, "day", ["0001", "0003"], today, "new");
+  expect(changed.sessions.day?.queue).toEqual(["0001", "0003"]);
 });
 test("an existing lesson keeps its queue and previews the saved card by ID", () => {
   const queue = ["0001", "0002"];

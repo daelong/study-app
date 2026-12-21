@@ -7,9 +7,12 @@ import {
   Star,
   Volume2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   X,
 } from "lucide-react";
 import { nextLesson } from "@/lib/engine";
+import { studyExamples } from "@/lib/expressions";
 import type { Vocab } from "@/lib/schema";
 
 export function useNextLesson() {
@@ -109,9 +112,11 @@ function requestMediaPlayback() {
 export function Speak({
   text,
   label = "영어 발음 듣기",
+  caption,
 }: {
   text: string;
   label?: string;
+  caption?: string;
 }) {
   const { profile, notice } = useApp();
   const button = useRef<HTMLButtonElement>(null);
@@ -174,29 +179,84 @@ export function Speak({
     <button
       type="button"
       ref={button}
-      className="icon sound"
+      className={caption ? "sound" : "icon sound"}
       aria-label={playing ? label + " 중지" : label}
       onClick={(e) => speak(e.currentTarget)}
     >
       {playing ? <Square size={16} fill="currentColor" /> : <Volume2 />}
+      {caption}
     </button>
   );
 }
-export function Answer({ w }: { w: Vocab }) {
-  const example = w.exampleEn ?? w.usage;
-  const kind = w.exampleEn ? "예문" : "용례";
+export function Answer({
+  w,
+  revealed = true,
+  onSwitch,
+}: {
+  w: Vocab;
+  revealed?: boolean;
+  onSwitch?: () => void;
+}) {
+  const { account } = useApp();
+  const examples = studyExamples(w, account.library.book);
+  const [index, setIndex] = useState(0);
+  const active = examples[index];
+  const original = w.exampleEn ?? w.usage!;
+  const numbered = !onSwitch && examples.length > 1;
+  const change = (step: number) => {
+    setIndex((index + step + examples.length) % examples.length);
+    onSwitch?.();
+  };
   return (
-    <div className="answer">
-      <h2>{w.meaningsKo.join(" · ")}</h2>
-      <div className="example">
-        <div className="row example-heading">
-          <span>{kind}</span>
-          {example && <Speak text={example} label={kind + " 듣기"} />}
+    <>
+      {onSwitch && examples.length > 1 && (
+        <div
+          className="expression-nav"
+          onKeyDown={(e) => {
+            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+            e.preventDefault();
+            e.stopPropagation();
+            change(e.key === "ArrowLeft" ? -1 : 1);
+          }}
+        >
+          <button className="icon" aria-label="이전 표현" onClick={() => change(-1)}>
+            <ChevronLeft size={19} />
+          </button>
+          <span aria-live="polite">표현 {index + 1} / {examples.length}</span>
+          <button className="icon" aria-label="다음 표현" onClick={() => change(1)}>
+            <ChevronRight size={19} />
+          </button>
         </div>
-        <p lang="en">{example}</p>
-        {w.translationKo && <p className="translation">{w.translationKo}</p>}
-      </div>
-      {Boolean(w.sourcePage) && (
+      )}
+      {(onSwitch ? [active] : examples).map((item, i) => (
+        <div className="example" key={item.text}>
+          <p lang="en">
+            {item.before}{item.phrase && <mark>{item.phrase}</mark>}{item.after}
+          </p>
+          <div className="example-audio" key={String(revealed)}>
+            {item.phrase && item.phrase !== item.text.replace(/[.?!]$/, "") && (
+              <Speak
+                text={item.phrase}
+                label={numbered ? `표현 ${i + 1} 듣기` : "표현 듣기"}
+                caption="표현"
+              />
+            )}
+            <Speak
+              text={item.text}
+              label={numbered ? `예문 ${i + 1} 듣기` : "예문 듣기"}
+              caption="문장"
+            />
+          </div>
+          {revealed && (
+            <div className="answer">
+              {item.phrase && <span className="muted text-sm">표현 뜻</span>}
+              <h2>{item.meaning}</h2>
+              {item.translation && <p className="translation">{item.translation}</p>}
+            </div>
+          )}
+        </div>
+      ))}
+      {revealed && Boolean(w.sourcePage) && (
         <details
           className="more"
           onToggle={(e) => {
@@ -207,6 +267,19 @@ export function Answer({ w }: { w: Vocab }) {
             자세히 보기
             <ChevronDown size={18} />
           </summary>
+          {active.meaning !== w.meaningsKo.join(" · ") && (
+            <p><b>단어 뜻</b>{w.meaningsKo.join(" · ")}</p>
+          )}
+          {active.text !== original && (
+            <div>
+              <div className="row example-heading">
+                <b>교재 {w.exampleEn ? "예문" : "용례"}</b>
+                <Speak text={original} label={w.exampleEn ? "교재 예문 듣기" : "용례 듣기"} />
+              </div>
+              <p lang="en">{original}</p>
+              {w.translationKo && <p className="muted">{w.translationKo}</p>}
+            </div>
+          )}
           {w.ipa && (
             <p>
               <b>참고 발음</b>
@@ -231,7 +304,7 @@ export function Answer({ w }: { w: Vocab }) {
               {w.examRefs.join(", ")}
             </p>
           )}
-          {w.senses.map((sense, i) => (
+          {w.senses.map((sense, i) => !examples.some((item) => item.text === sense.exampleEn) && (
             <div key={i}>
               <div className="row example-heading">
                 <b>
@@ -255,7 +328,7 @@ export function Answer({ w }: { w: Vocab }) {
           </small>
         </details>
       )}
-    </div>
+    </>
   );
 }
 export function Modal({

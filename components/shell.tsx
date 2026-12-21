@@ -112,8 +112,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
     path = usePathname();
   const { profile, progress, dataset, events } = state;
   const studyWords = useMemo(
-    () => (dataset ? studyOrder(dataset.words) : []),
-    [dataset],
+    () => (dataset ? studyOrder(dataset.words, book) : []),
+    [dataset, book],
   );
   const theme = dataset ? profile.settings.theme : color;
   const dark = theme === "system" ? systemDark : theme === "dark";
