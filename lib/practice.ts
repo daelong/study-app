@@ -8,9 +8,9 @@ export type GrammarQuestion = {
 };
 
 // Keep unanswered items in the queue and move missed items to the back.
-export function grammarReview(
+export function updateReviewIds(
   previous: number[],
-  questions: GrammarQuestion[],
+  questions: { id: number; answer: number }[],
   picks: number[],
 ) {
   const pending = new Set(previous);

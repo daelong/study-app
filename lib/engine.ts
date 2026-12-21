@@ -256,6 +256,7 @@ export function readBackup(input: unknown) {
   if (
     !data.profile.bookmarks.every(validId) ||
     (limit === 10 && data.profile.settings.grammarReviewIds?.some((id) => id > 5)) ||
+    (limit === 10 && data.profile.settings.readingReviewIds?.some((id) => id > 2)) ||
     (data.profile.settings.startDay ?? 1) > Math.ceil(limit / 20)
   )
     fail();

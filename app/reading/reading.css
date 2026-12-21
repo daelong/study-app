@@ -1,3 +1,7 @@
+.reading .heading .textbtn {
+  gap: 6px;
+  font-weight: 650;
+}
 .reading .passage {
   margin-top: 16px;
   font-size: 18px;

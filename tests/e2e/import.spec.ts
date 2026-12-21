@@ -103,6 +103,12 @@ test("switching reading days keeps each set of answers separate", async ({ page 
   await expect(days).toHaveValue("149");
   await days.selectOption("1");
   await expect(page.locator("input:checked")).toHaveCount(1);
+  await button(page, "오답 노트 2").click();
+  await expect(page.locator(".passage")).toContainText("take a bus");
+  await expect(page.locator("fieldset")).toHaveCount(2);
+  await button(page, "독해로").click();
+  await expect(days).toHaveValue("1");
+  await expect(page.locator("input:checked")).toHaveCount(1);
   await noOverflow(page);
 });
 

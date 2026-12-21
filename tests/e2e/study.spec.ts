@@ -80,6 +80,29 @@ test("reading practice grades both questions and shows translations until retry"
   await expect(page.locator("input:checked")).toHaveCount(0);
   await expect(page.locator(".reason")).toHaveCount(0);
   await expect(submit).toBeDisabled();
+  await page.reload();
+  await button(page, "오답 노트 1").click();
+  await expect(page.locator(".passage")).toContainText("Last spring");
+  await expect(page.locator("fieldset")).toHaveCount(1);
+  await expect(page.getByText("문제 2 · 내용 일치")).toBeVisible();
+  await expect(page.locator(".interpretation")).toHaveCount(0);
+  await page.locator("fieldset label").first().tap();
+  await submit.click();
+  await expect(page.getByText("1문제 중 0개 정답")).toBeVisible();
+  await button(page, "남은 오답 풀기").click();
+  await expect(page.locator("input:checked")).toHaveCount(0);
+  await page.locator("fieldset label").nth(2).tap();
+  await submit.click();
+  await expect(page.getByText("1문제 중 1개 정답")).toBeVisible();
+  await expect(page.locator(".reason")).toHaveCount(1);
+  await expect(page.locator(".interpretation")).toContainText("지난봄");
+  await width(page);
+  await button(page, "독해로 돌아가기").click();
+  await expect(page.locator("fieldset")).toHaveCount(2);
+  await page.reload();
+  await button(page, "오답 노트 0").click();
+  await expect(page.getByText(/복습할 오답이 없어요/)).toBeVisible();
+  await expect(page.locator("fieldset")).toHaveCount(0);
 });
 
 test("ten sample cards: show translations, swipe, navigate, resume and practise hard words", async ({

@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, NotebookPen, RotateCcw } from "lucide-react";
 import { useApp } from "@/components/context";
-import { Choices, usePracticeDay } from "@/components/practice";
+import { Choices, usePracticeDay, useReviewNotes } from "@/components/practice";
 import { dayLabel } from "@/lib/engine";
-import { grammarReview, type GrammarQuestion } from "@/lib/grammar";
+import type { GrammarQuestion } from "@/lib/practice";
 import { hasReading } from "@/lib/reading";
 import lessons from "./lessons.json";
 import sample from "./sample.json";
@@ -14,7 +14,8 @@ import "../reading/reading.css";
 import "./grammar.css";
 
 export default function Grammar() {
-  const { dataset, account, profile, busy, edit } = useApp();
+  const { dataset, account, busy } = useApp();
+  const { pending, saveReview } = useReviewNotes("grammarReviewIds");
   const course = dataset.datasetId === "sample" ? [sample] : lessons;
   const [day, setDay] = usePracticeDay(course.length);
   const [review, setReview] = useState<GrammarQuestion[] | null>(null);
@@ -28,7 +29,6 @@ export default function Grammar() {
   const lesson = course[day - 1];
   const [before, focus, after] = lesson.example.split(/\[([^\]]+)\]/);
   const questions = review ?? lesson.questions;
-  const pending = profile.settings.grammarReviewIds ?? [];
   const answered = questions.filter((_, i) => picks[i] !== undefined).length;
   const score = questions.filter((q, i) => picks[i] === q.answer).length;
 
@@ -43,14 +43,7 @@ export default function Grammar() {
     window.scrollTo(0, 0);
   }
   async function grade() {
-    const ids = grammarReview(pending, questions, picks);
-    if (ids.length !== pending.length || ids.some((id, i) => id !== pending[i])) {
-      const saved = await edit({
-        ...profile,
-        settings: { ...profile.settings, grammarReviewIds: ids },
-      });
-      if (!saved) return;
-    }
+    if (!(await saveReview(questions, picks))) return;
     setGraded(true);
     result.current?.focus({ preventScroll: true });
     result.current?.scrollIntoView({ block: "start" });

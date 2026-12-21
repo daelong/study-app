@@ -3,7 +3,7 @@ import lessons from "../../app/grammar/lessons.json";
 import sample from "../../app/grammar/sample.json";
 import passages from "../../app/reading/passages.json";
 import samplePassage from "../../app/reading/sample.json";
-import { grammarReview } from "../../lib/grammar";
+import { updateReviewIds } from "../../lib/practice";
 import { emptyProfile } from "../../lib/schema";
 import { cloudRecord } from "../../lib/cloud-schema";
 import { readBackup } from "../../lib/engine";
@@ -39,10 +39,10 @@ test("grammar has 150 DAYs with examples, annotated reading excerpts and 750 uni
 
 test("review keeps other days, drops correct retries and rotates mistakes without duplicates", () => {
   const [a, b] = lessons[0].questions;
-  const misses = grammarReview([750, a.id], [a, b], [(a.answer + 1) % 4, (b.answer + 1) % 4]);
+  const misses = updateReviewIds([750, a.id], [a, b], [(a.answer + 1) % 4, (b.answer + 1) % 4]);
   expect(misses).toEqual([750, a.id, b.id]);
-  expect(grammarReview(misses, [a], [(a.answer + 1) % 4])).toEqual([750, b.id, a.id]);
-  expect(grammarReview(misses, [a, b], [a.answer, b.answer])).toEqual([750]);
+  expect(updateReviewIds(misses, [a], [(a.answer + 1) % 4])).toEqual([750, b.id, a.id]);
+  expect(updateReviewIds(misses, [a, b], [a.answer, b.answer])).toEqual([750]);
 });
 
 test("grammar review IDs round-trip with the profile and respect edition limits", () => {

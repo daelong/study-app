@@ -110,6 +110,8 @@ const settings = z.object({
   startDay: day.nullable(),
   grammarReviewIds: z.array(z.int().min(1).max(750)).max(750)
     .refine((ids) => new Set(ids).size === ids.length).optional(),
+  readingReviewIds: z.array(z.int().min(1).max(300)).max(300)
+    .refine((ids) => new Set(ids).size === ids.length).optional(),
 });
 export type Settings = z.infer<typeof settings>;
 export const profileSchema = z.object({

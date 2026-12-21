@@ -1,7 +1,20 @@
 "use client";
 import { useState } from "react";
+import { updateReviewIds } from "@/lib/practice";
 import { useApp } from "./context";
 import { useNextLesson } from "./shared";
+
+export function useReviewNotes(key: "grammarReviewIds" | "readingReviewIds") {
+  const { profile, edit } = useApp();
+  const pending = profile.settings[key] ?? [];
+  async function saveReview(questions: { id: number; answer: number }[], picks: number[]) {
+    const ids = updateReviewIds(pending, questions, picks);
+    if (ids.length === pending.length && ids.every((id, i) => id === pending[i]))
+      return true;
+    return edit({ ...profile, settings: { ...profile.settings, [key]: ids } });
+  }
+  return { pending, saveReview };
+}
 
 export function usePracticeDay(total: number) {
   const { studyWords, profile, today } = useApp();

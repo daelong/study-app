@@ -4,6 +4,9 @@ import sample from "../../app/reading/sample.json";
 import { demo } from "../../lib/demo";
 import grade9 from "../../lib/grade9-order.json";
 import { hasReading, passageWords } from "../../lib/reading";
+import { emptyProfile } from "../../lib/schema";
+import { cloudRecord } from "../../lib/cloud-schema";
+import { readBackup } from "../../lib/engine";
 
 test("each DAY has its own translated passage and two four-choice questions", () => {
   expect(lessons.map((item) => item.day)).toEqual(
@@ -40,4 +43,24 @@ test("passage vocabulary matches complete words and phrases from that DAY", () =
     ...demo.words[i], word, day: i === 2 ? 2 : 1,
   }));
   expect(passageWords(words, 1, "Apply IN ADVANCE.")).toEqual([words[0]]);
+});
+
+test("reading mistakes survive profile sync independently of grammar and respect backup limits", () => {
+  const profile = emptyProfile();
+  const record = { profile, events: [] };
+  profile.settings.grammarReviewIds = [1, 2];
+  expect(cloudRecord.parse(record)).toEqual(record);
+  profile.settings.readingReviewIds = [2, 299, 300];
+  expect(cloudRecord.parse(record)).toEqual(record);
+  const backup = {
+    ...record, schemaVersion: 1, datasetId: "sample",
+    sourceSha256: "0".repeat(64), exportedAt: new Date(0).toISOString(),
+  };
+  expect(() => readBackup(backup)).toThrow();
+  profile.settings.readingReviewIds = [2];
+  expect(readBackup(backup).profile.settings).toEqual(profile.settings);
+  for (const ids of [[0], [2, 2], [301], [1.5]]) {
+    profile.settings.readingReviewIds = ids;
+    expect(cloudRecord.safeParse(record).success).toBe(false);
+  }
 });
