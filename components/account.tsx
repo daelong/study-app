@@ -87,7 +87,13 @@ export function AccountPanel() {
       await save({
         kind: "replace",
         events: local.events,
-        profile: local.profile,
+        profile: {
+          ...local.profile,
+          settings: {
+            ...local.profile.settings,
+            wordNotes: library.state.profile.settings.wordNotes,
+          },
+        },
       })
     )
       notice("기기 기록을 계정에 복사했어요.");

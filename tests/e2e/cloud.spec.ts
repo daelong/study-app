@@ -830,3 +830,68 @@ test("sign-out keeps unsent grades encrypted and separate from the next learner"
   expect(sent).toEqual([owner]);
   expect((await journalInfo(page)).count).toBe(0);
 });
+
+test("AI examples require sign-in and an explicit request, then sync privately", async ({
+  page,
+  browser,
+  browserName,
+}) => {
+  const owner = randomUUID();
+  const headers = { "X-Voca-Request": "1", Origin: "http://127.0.0.1:3168" };
+  const data = { owner, word: "diligent", meaningKo: "근면한" };
+  await page.goto("/");
+  expect(
+    (await page.request.post("/api/examples", { headers, data })).status(),
+  ).toBe(401);
+  await login(page, owner);
+  page.once("dialog", (d) => d.accept());
+  await page
+    .locator("input[type=file]")
+    .setInputFiles(asFile(makeBook("개인 단어 테스트")));
+  await nav(page, "단어장");
+  await page.getByRole("searchbox").fill("diligent");
+  await button(page, "모르는 단어로 등록").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("뜻 선택").fill("근면한");
+  await button(page, "AI 예문 생성").click();
+  await expect(dialog.getByRole("alert")).toContainText("API 키");
+  let calls = 0;
+  await page.route("**/api/examples", (r) => {
+    calls++;
+    expect(r.request().postDataJSON()).toEqual(data);
+    return r.fulfill({
+      json: {
+        exampleEn: "A diligent clerk checked each form before the deadline.",
+        translationKo: "근면한 직원이 마감 전에 각 서류를 확인했다.",
+        meaningKo: "성실한",
+      },
+    });
+  });
+  await button(page, "AI 예문 생성").click();
+  await expect(dialog.getByLabel("영어 예문 선택")).toHaveValue(
+    /diligent clerk/,
+  );
+  await expect(dialog.getByLabel("뜻 선택")).toHaveValue("근면한");
+  if (process.env.CAPTURE)
+    await page.screenshot({ path: "tmp/" + browserName + "-ai-note.png" });
+  await button(page, "저장").click();
+  await expect(page.locator(".note-card")).toContainText("각 서류를 확인했다");
+  await page.reload();
+  await button(page, "모르는 단어 1").click();
+  await expect(page.locator(".note-card")).toContainText("diligent");
+  expect(calls).toBe(1);
+  const other = await browser.newPage({ baseURL: "http://127.0.0.1:3168" });
+  await other.goto("/");
+  await login(other, owner);
+  await nav(other, "단어장");
+  await button(other, "모르는 단어 1").click();
+  await expect(other.locator(".note-card")).toContainText("근면한 직원");
+  await other.close();
+  const member = await browser.newPage({ baseURL: "http://127.0.0.1:3168" });
+  await member.goto("/");
+  await login(member, randomUUID(), owner);
+  await nav(member, "단어장");
+  await button(member, "모르는 단어 0").click();
+  await expect(member.locator(".note-card")).toHaveCount(0);
+  await member.close();
+});

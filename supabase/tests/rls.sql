@@ -19,6 +19,8 @@ declare
   cursor_before bigint;
 begin
   if has_table_privilege('authenticated','public.voca_books','insert')
+    or has_table_privilege('authenticated','voca_private.example_usage','update')
+    or has_function_privilege('anon','public.reserve_voca_example()','execute')
     or has_table_privilege('authenticated','public.voca_study_profiles','update')
     or has_table_privilege('authenticated','voca_private.ratings','select')
     or has_table_privilege('authenticated','voca_private.admins','insert')
@@ -33,6 +35,17 @@ begin
   insert into voca_private.admins values(a);
   set local role authenticated;
   perform set_config('request.jwt.claim.sub',a::text,true);
+  for i in 1..50 loop
+    if public.reserve_voca_example() is not true then raise exception 'quota too low'; end if;
+  end loop;
+  if public.reserve_voca_example() is not false then raise exception 'quota exceeded'; end if;
+  perform set_config('request.jwt.claim.sub',b::text,true);
+  if public.reserve_voca_example() is not true then raise exception 'quota isolation'; end if;
+  reset role;
+  update voca_private.example_usage set study_day=study_day-1 where user_id=a;
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  if public.reserve_voca_example() is not true then raise exception 'quota reset'; end if;
   v:=public.voca_catalog(k,book);
   token:=v->>'secret';
   if length(token) is distinct from 64 or v->>'admin' is distinct from 'true' or v ? 'dataset'

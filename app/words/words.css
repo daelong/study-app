@@ -1,0 +1,112 @@
+.add-note,
+.generate-example {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 650;
+  padding: 8px 14px;
+  color: white;
+  background: var(--primary);
+}
+.note-empty {
+  gap: 12px;
+  padding-block: 36px;
+}
+.note-empty p {
+  max-width: 290px;
+  line-height: 1.6;
+}
+.note-empty .primary {
+  width: auto;
+  padding-inline: 28px;
+  margin-top: 8px;
+}
+.note-card {
+  padding-block: 14px;
+}
+.note-card h2 {
+  flex: 1;
+  min-width: 0;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+.note-card .example {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  margin-top: 12px;
+}
+.note-card .example-audio {
+  margin: 2px 0 -6px -10px;
+}
+.note-editor {
+  display: grid;
+  gap: 14px;
+  margin-top: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.note-editor label {
+  font-size: 14px;
+  font-weight: 630;
+}
+.note-editor label span {
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 450;
+}
+.note-editor input,
+.note-editor textarea {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  resize: vertical;
+  font-size: 16px;
+  font-weight: 450;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--ink);
+  background: var(--bg);
+}
+.note-editor textarea:focus-visible {
+  outline: 3px solid #53bfa9;
+  outline-offset: 3px;
+}
+.note-editor .suggestion {
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 600;
+  min-height: 32px;
+}
+.note-editor .suggestion button {
+  color: inherit;
+  margin-block: -6px;
+}
+.generate-example {
+  color: var(--accent);
+  background: var(--mint);
+  width: 100%;
+  margin-bottom: 8px;
+}
+.note-editor .danger {
+  color: var(--red);
+}
+.modal:has(.note-editor) {
+  max-height: 92dvh;
+}
+@media (max-height: 790px) {
+  .modal:has(.note-editor) > div {
+    padding-block: 10px 16px;
+  }
+  .note-editor {
+    margin-top: 6px;
+    gap: 10px;
+  }
+  .note-editor input,
+  .note-editor textarea {
+    padding-block: 8px;
+    margin-top: 3px;
+  }
+}

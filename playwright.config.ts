@@ -25,6 +25,7 @@ export default defineConfig({
         SUPABASE_URL: "http://127.0.0.1:3169",
         SUPABASE_PUBLISHABLE_KEY: "sb_publishable_e2e",
         APP_ORIGIN: "http://127.0.0.1:3168",
+        OLLAMA_API_KEY: "",
       },
       command: "npm run start -- -H 127.0.0.1 -p 3168",
       url: "http://127.0.0.1:3168",

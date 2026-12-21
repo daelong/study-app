@@ -1,0 +1,51 @@
+import { z } from "zod";
+
+export function wordKey(text: string) {
+  return text
+    .normalize("NFC")
+    .trim()
+    .replace(/\s+/g, " ")
+    .replaceAll("’", "'")
+    .toLowerCase();
+}
+
+export function termPattern(word: string) {
+  const term = wordKey(word).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![a-z0-9'-])${term}(?![a-z0-9'-])`);
+}
+
+export const noteLimits = { word: 100, meaning: 200, sentence: 400 };
+const field = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .refine((s) => !s.includes("\0") && s.isWellFormed());
+export const exampleRequest = z.strictObject({
+  word: field(noteLimits.word).regex(/[a-z]/i),
+  meaningKo: field(noteLimits.meaning),
+});
+export const generatedExample = z.strictObject({
+  meaningKo: field(noteLimits.meaning).regex(/[가-힣]/),
+  exampleEn: field(noteLimits.sentence)
+    .regex(/[a-z].*\s+.*[a-z]/i)
+    .refine((s) => !/[가-힣]/.test(s)),
+  translationKo: field(noteLimits.sentence).regex(/[가-힣]/),
+});
+export const wordNote = exampleRequest
+  .extend({
+    exampleEn: field(noteLimits.sentence),
+    translationKo: field(noteLimits.sentence),
+  })
+  .refine((n) => !n.translationKo || n.exampleEn);
+export type WordNote = z.infer<typeof wordNote>;
+
+// Leave room in the 400 KB study profile for the course queues and bookmarks.
+export const wordNotes = z
+  .array(wordNote)
+  .refine(
+    (notes) =>
+      new Set(notes.map((note) => wordKey(note.word))).size === notes.length &&
+      new TextEncoder().encode(JSON.stringify(notes, null, 1)).length <=
+        100_000,
+  );

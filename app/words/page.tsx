@@ -1,14 +1,67 @@
 "use client";
 import { useState } from "react";
-import { Search, ChevronLeft, ChevronRight, Star, X } from "lucide-react";
+import { Plus, Search, ChevronLeft, ChevronRight, Star, X } from "lucide-react";
 import { useApp } from "@/components/context";
 import { Answer, Bookmark, Modal, Speak } from "@/components/shared";
 import { dayLabel, type StudyWord } from "@/lib/engine";
 import { matchesExpression } from "@/lib/expressions";
+import { wordKey, type WordNote } from "@/lib/word-notes";
+import { NoteEditor, WordNotes } from "./notes";
+import "./words.css";
 
 const filters = ["전체", "미학습", "학습 중", "애매함", "즐겨찾기"] as const;
 const normalize = (s: string) => s.normalize("NFC").toLowerCase().trim();
 export default function Words() {
+  const { profile } = useApp();
+  const [personal, setPersonal] = useState(false);
+  const [draft, setDraft] = useState<{ word: string; original?: WordNote }>();
+  const notes = profile.settings.wordNotes ?? [];
+  const add = (word: string) =>
+    setDraft({
+      word,
+      original: notes.find((n) => wordKey(n.word) === wordKey(word)),
+    });
+  return (
+    <main className="page space-y-4">
+      <div className="row heading">
+        <h1>단어장</h1>
+        <button
+          className="add-note"
+          aria-haspopup="dialog"
+          onClick={() => add("")}
+        >
+          <Plus size={18} /> 단어 등록
+        </button>
+      </div>
+      <div className="seg" role="group" aria-label="단어장 선택">
+        <button aria-pressed={!personal} onClick={() => setPersonal(false)}>
+          DAY 단어
+        </button>
+        <button aria-pressed={personal} onClick={() => setPersonal(true)}>
+          모르는 단어 {notes.length}
+        </button>
+      </div>
+      {personal ? (
+        <WordNotes key={notes[0]?.word} notes={notes} onEdit={add} />
+      ) : (
+        <DayWords onAdd={add} />
+      )}
+      {draft && (
+        <NoteEditor
+          {...draft}
+          onClose={() => setDraft(undefined)}
+          onSaved={() => {
+            setDraft(undefined);
+            setPersonal(true);
+            window.scrollTo(0, 0);
+          }}
+        />
+      )}
+    </main>
+  );
+}
+
+function DayWords({ onAdd }: { onAdd: (word: string) => void }) {
   const { profile, progress, studyWords, account } = useApp();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<(typeof filters)[number]>("전체");
@@ -46,8 +99,7 @@ export default function Words() {
     window.scrollTo(0, 0);
   };
   return (
-    <main className="page space-y-4">
-      <h1 className="heading">단어장</h1>
+    <>
       <div className="search panel">
         <Search size={20} />
         <input
@@ -130,6 +182,11 @@ export default function Words() {
           <div className="empty center">
             <Search />
             조건에 맞는 단어가 없어요.
+            {/[a-z]/i.test(search) && (
+              <button className="textbtn accent" onClick={() => onAdd(search.trim())}>
+                <Plus size={16} /> 모르는 단어로 등록
+              </button>
+            )}
             <button className="textbtn" onClick={reset}>
               조건 지우기
             </button>
@@ -170,9 +227,18 @@ export default function Words() {
             {opened.posInferred && " *"}
             {opened.studyGroup && ` · ${opened.studyGroup}`}
           </p>
+          <button
+            className="textbtn accent"
+            onClick={() => {
+              open(undefined);
+              onAdd(opened.word);
+            }}
+          >
+            <Plus size={16} /> 모르는 단어에 추가
+          </button>
           <Answer w={opened} />
         </Modal>
       )}
-    </main>
+    </>
   );
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { wordNotes } from "./word-notes";
 
 const value = z.string().trim().min(1);
 const ko = value.regex(/[가-힣]/);
@@ -108,6 +109,7 @@ const settings = z.object({
   goal: z.literal(goals),
   speed: z.literal(speeds),
   startDay: day.nullable(),
+  wordNotes: wordNotes.optional(),
   grammarReviewIds: z.array(z.int().min(1).max(750)).max(750)
     .refine((ids) => new Set(ids).size === ids.length).optional(),
   readingReviewIds: z.array(z.int().min(1).max(300)).max(300)

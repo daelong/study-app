@@ -415,3 +415,70 @@ test("concurrent tabs cannot double rate the same card", async ({
   await other.getByRole("link", { name: "홈", exact: true }).click();
   await expect(other.locator(".big")).toContainText("1 / 10개");
 });
+
+test("personal words stay outside DAY, support suggestions, editing and deletion", async ({
+  page,
+  browserName,
+}) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto("/");
+  await button(page, "샘플 단어 10개로 체험하기").click();
+  await page.getByRole("link", { name: "단어장", exact: true }).click();
+  await page.locator(".entry").first().click();
+  await button(page, "모르는 단어에 추가").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("영어 단어 또는 표현")).toHaveValue(
+    "sketchbook",
+  );
+  await expect(dialog.getByLabel("뜻 선택")).toHaveValue("스케치북");
+  await expect(dialog.getByLabel("영어 예문 선택")).toHaveValue(
+    demo.words[0].exampleEn!,
+  );
+  await expect(dialog.getByLabel("한국어 해석 선택")).toHaveValue(
+    demo.words[0].translationKo!,
+  );
+  await expect(
+    dialog.getByRole("button", { name: "AI 예문 생성" }),
+  ).toHaveCount(0);
+  await expect(button(page, "저장")).toBeInViewport({ ratio: 0.99 });
+  await shot(page, browserName + "-note-form");
+  await button(page, "저장").click();
+  await expect(page.locator(".note-card mark")).toHaveText("sketchbook");
+  await button(page, "단어 등록").click();
+  await dialog.getByLabel("영어 단어 또는 표현").fill(" SKETCHBOOK ");
+  await expect(dialog.getByRole("alert")).toContainText("이미 등록");
+  await expect(button(page, "저장")).toBeDisabled();
+  await dialog.getByLabel("영어 단어 또는 표현").fill("serendipity");
+  await expect(dialog.getByLabel("영어 예문 선택")).toHaveValue("");
+  await button(page, "저장").click();
+  await button(page, "serendipity 수정").click();
+  await dialog.getByLabel("뜻 선택").fill("뜻밖의 행운");
+  await dialog.getByLabel("영어 예문 선택").fill("We met by pure serendipity.");
+  await dialog
+    .getByLabel("한국어 해석 선택")
+    .fill("우리가 만난 건 순전히 뜻밖의 행운이었다.");
+  await button(page, "저장").click();
+  await expect(dialog).toHaveCount(0);
+  await shot(page, browserName + "-notes");
+  await button(page, "DAY 단어").click();
+  await expect(page.locator(".entry")).toHaveCount(10);
+  await page.getByRole("searchbox").fill("serendipity");
+  await expect(page.locator(".entry")).toHaveCount(0);
+  await page.getByRole("link", { name: "홈", exact: true }).click();
+  await expect(page.locator(".big")).toContainText("0 / 10개");
+  await page.getByRole("link", { name: "설정", exact: true }).click();
+  page.once("dialog", (d) => d.accept());
+  await button(page, "진도 초기화").click();
+  await expect(page.getByRole("status")).toContainText("진도를 초기화");
+  await page.reload();
+  await page.getByRole("link", { name: "단어장", exact: true }).click();
+  await button(page, "모르는 단어 2").click();
+  await page.getByRole("searchbox").fill("뜻밖");
+  await expect(page.locator(".note-card")).toHaveCount(1);
+  await expect(page.locator(".note-card mark")).toHaveText("serendipity");
+  await button(page, "serendipity 수정").click();
+  page.once("dialog", (d) => d.accept());
+  await button(page, "단어 삭제").click();
+  await expect(button(page, "모르는 단어 1")).toBeVisible();
+  await expect(page.locator(".note-card")).toContainText("sketchbook");
+});
