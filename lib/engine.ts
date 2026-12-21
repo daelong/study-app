@@ -111,6 +111,12 @@ export function summary(
     reviews: todayEvents.length - fresh,
   };
 }
+// Keep the imported order and IDs intact for exports and saved progress.
+export function studyOrder(words: Vocab[]): Vocab[] {
+  return [...words]
+    .sort((a, b) => b.examRefs.length - a.examRefs.length)
+    .map((word, index) => ({ ...word, day: Math.floor(index / 20) + 1 }));
+}
 export function newQueue(
   words: Vocab[],
   progress: ProgressMap,
@@ -158,7 +164,8 @@ export function nextLesson(
   const queue =
     current?.queue ??
     newQueue(words, progress, profile.settings, goalMet ? 0 : fresh);
-  const word = words[Number(queue[current?.cursor ?? 0]) - 1];
+  const id = queue[current?.cursor ?? 0];
+  const word = words.find((w) => w.id === id);
   return { queue, current, goalMet, word };
 }
 export function openSession(

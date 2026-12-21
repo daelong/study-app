@@ -117,14 +117,14 @@ function Finished({ session }: { session: Session }) {
 const faceKey = "voca:open-face";
 function Card({ session }: { session: Session }) {
   const app = useApp();
-  const { dataset, events, save, busy, notice, waiting, retrying, account } =
+  const { studyWords, events, save, busy, notice, waiting, retrying, account } =
     app;
   const [view, setView] = useState<{ base: Session; card: Session } | null>(
     null,
   );
   const s = view?.base === session ? view.card : session;
   const id = s.queue[s.cursor],
-    w = dataset.words[Number(id) - 1];
+    w = studyWords.find((word) => word.id === id)!;
   const previous = s.ratedIds.includes(id)
     ? events.findLast((e) => e.sessionId === s.id && e.wordId === id)
     : undefined;

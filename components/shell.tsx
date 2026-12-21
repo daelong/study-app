@@ -42,7 +42,7 @@ import {
 } from "@/lib/rating-sync";
 import { GoogleButton } from "./google-button";
 import { useAccountActions } from "./account";
-import { studyDate, summary, openSession } from "@/lib/engine";
+import { studyDate, studyOrder, summary, openSession } from "@/lib/engine";
 import { demo } from "@/lib/demo";
 import { App } from "./context";
 import { Welcome } from "./welcome";
@@ -111,6 +111,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const router = useRouter(),
     path = usePathname();
   const { profile, progress, dataset, events } = state;
+  const studyWords = useMemo(
+    () => (dataset ? studyOrder(dataset.words) : []),
+    [dataset],
+  );
   const theme = dataset ? profile.settings.theme : color;
   const dark = theme === "system" ? systemDark : theme === "dark";
   const stats = useMemo(
@@ -506,6 +510,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               refreshCloud: () => checkCloud(true),
             },
             dataset,
+            studyWords,
             today,
             stats,
             busy,

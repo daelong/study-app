@@ -13,8 +13,8 @@ import { nextLesson } from "@/lib/engine";
 import type { Vocab } from "@/lib/schema";
 
 export function useNextLesson() {
-  const { dataset, progress, profile, today, stats } = useApp();
-  return nextLesson(dataset.words, progress, profile, today, stats.fresh);
+  const { studyWords, progress, profile, today, stats } = useApp();
+  return nextLesson(studyWords, progress, profile, today, stats.fresh);
 }
 
 export function LessonButton({

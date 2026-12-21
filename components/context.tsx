@@ -6,6 +6,7 @@ import { summary } from "@/lib/engine";
 export type AppState = Omit<Snapshot, "dataset"> & {
   account: import("./account").AccountActions;
   dataset: Dataset;
+  studyWords: Dataset["words"];
   today: string;
   stats: ReturnType<typeof summary>;
   busy: boolean;

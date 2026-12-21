@@ -8,6 +8,7 @@ import {
   pending,
   complete,
   readBackup,
+  studyOrder,
   newQueue,
   nextLesson,
   summary,
@@ -169,6 +170,40 @@ test("independent retry session can resume until midnight", () => {
     openSession(profile, "retry", ["0002"], today, "new").sessions.retry,
   ).toEqual(ongoing);
 });
+test("exam references rank words stably and regroup days without changing the source", () => {
+  const source = Array.from({ length: 22 }, (_, i) => ({
+    ...demo.words[0],
+    id: String(i + 1).padStart(4, "0"),
+    day: 1 + Math.floor(i / 20),
+  }));
+  source[19].examRefs = ["국25-01"];
+  source[20].examRefs = ["지26-04"];
+  source[21].examRefs = ["국25-01", "지26-04"];
+  const words = studyOrder(source);
+  expect(source[21]).toMatchObject({ id: "0022", day: 2 });
+  expect(words[0]).toMatchObject({ id: "0022", day: 1 });
+  expect(words[19].day).toBe(1);
+  expect(words[20]).toMatchObject({ id: "0018", day: 2 });
+  const progress = replay([event("good", -1, "0022")]);
+  const plan = nextLesson(words, progress, emptyProfile(), today, 0);
+  expect(plan.queue.slice(0, 3)).toEqual(["0020", "0021", "0001"]);
+  expect(plan.word?.id).toBe("0020");
+  expect(
+    newQueue(words, progress, { ...defaultSettings, startDay: 2 }, 0)[0],
+  ).toBe("0018");
+});
+test("an existing lesson keeps its queue and previews the saved card by ID", () => {
+  const queue = ["0001", "0002"];
+  const profile = openSession(emptyProfile(), "new", queue, today, "0");
+  profile.sessions.new!.cursor = 1;
+  const words = studyOrder([
+    demo.words[0],
+    { ...demo.words[1], examRefs: ["국25-01"] },
+  ]);
+  const plan = nextLesson(words, {}, profile, today, 0);
+  expect(plan.queue).toEqual(["0001", "0002"]);
+  expect(plan.word?.id).toBe("0002");
+});
 test("new queue crosses day boundaries, wraps and ends", () => {
   const words = Array.from({ length: 45 }, (_, i) => ({
     ...demo.words[0],
@@ -208,7 +243,7 @@ test("only an explicit start opens the next set, skipping learned words and resp
   expect(plan.goalMet).toBe(true);
   expect(plan.queue).toHaveLength(10);
   expect(plan.queue).not.toContain("0014");
-  expect(plan.word.id).toBe("0011");
+  expect(plan.word?.id).toBe("0011");
   expect(first.sessions.new?.id).toBe("first");
   expect(complete(first.sessions.new!)).toBe(true);
   const extra = openSession(first, "new", plan.queue, today, "extra");
@@ -224,7 +259,9 @@ test("only an explicit start opens the next set, skipping learned words and resp
     "0023",
   ]);
   const all = replay(ids.map((id) => event("good", 0, id)));
-  expect(nextLesson(words, all, extra, today, 23).queue).toEqual([]);
+  const finished = nextLesson(words, all, extra, today, 23);
+  expect(finished.queue).toEqual([]);
+  expect(finished.word).toBeUndefined();
 });
 test("backups validate membership, uniqueness and dates", () => {
   const profile = openSession(emptyProfile(), "new", ["0001"], today, "0");

@@ -14,9 +14,8 @@ import {
 import { useState } from "react";
 
 function DayPractice() {
-  const { dataset, progress, start, busy } = useApp();
+  const { studyWords: words, progress, start, busy } = useApp();
   const [opened, setOpened] = useState(false);
-  const { words } = dataset;
   return (
     <>
       <button
@@ -30,7 +29,11 @@ function DayPractice() {
         <Modal title="DAY별 학습하기" onClose={() => setOpened(false)}>
           {Array.from({ length: Math.ceil(words.length / 20) }, (_, index) => {
             const batch = words.slice(index * 20, (index + 1) * 20);
-            const { day, category } = batch[0];
+            const { day } = batch[0];
+            const marked = batch.filter((b) => b.examRefs.length).length;
+            const topic = marked
+              ? `기출 어휘 ${marked}개`
+              : [...new Set(batch.map((b) => b.category))].join(" / ");
             const learned = batch.filter((b) => progress[b.id]).length;
             return (
               <button
@@ -47,7 +50,7 @@ function DayPractice() {
               >
                 <div>
                   <b>{dayLabel(day)}</b>
-                  <p className="muted">{category}</p>
+                  <p className="muted">{topic}</p>
                 </div>
                 <span>
                   {learned} / {batch.length}

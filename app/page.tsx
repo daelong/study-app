@@ -67,7 +67,7 @@ export default function Home() {
             {next ? (
               <p className="course">
                 <b>{dayLabel(next.day)}</b>
-                {next.category}
+                {next.examRefs.length ? "기출 어휘" : next.category}
               </p>
             ) : (
               <p>

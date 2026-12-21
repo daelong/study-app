@@ -165,7 +165,7 @@ export default function Preferences() {
               update({ startDay: Number(e.target.value) || null })
             }
           >
-            <option value="0">원본 순서</option>
+            <option value="0">{sample ? "원본 순서" : "기출 우선"}</option>
             {Array.from(
               { length: Math.ceil(dataset.words.length / 20) },
               (_, i) => (

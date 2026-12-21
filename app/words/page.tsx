@@ -9,15 +9,14 @@ import type { Vocab } from "@/lib/schema";
 const filters = ["전체", "미학습", "학습 중", "애매함", "즐겨찾기"] as const;
 const normalize = (s: string) => s.normalize("NFC").toLowerCase().trim();
 export default function Words() {
-  const { profile, progress, dataset } = useApp();
-  const words = dataset.words;
+  const { profile, progress, studyWords } = useApp();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<(typeof filters)[number]>("전체");
   const [page, setPage] = useState(0);
   const [opened, open] = useState<Vocab>();
   const bookmarks = new Set(profile.bookmarks);
   const query = normalize(search);
-  const results = words.filter((w) => {
+  const results = studyWords.filter((w) => {
     const p = progress[w.id];
     if (filter === "미학습" && p) return false;
     if (filter === "학습 중" && (!p || p.state === "mastered")) return false;

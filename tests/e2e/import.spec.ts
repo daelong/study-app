@@ -16,6 +16,10 @@ const button = (page: Page, name: string) =>
 const nav = (page: Page, name: string) =>
   page.getByRole("link", { name, exact: true }).click();
 const input = (page: Page) => page.locator('input[type="file"]');
+function orderedWords() {
+  const { words }: Dataset = JSON.parse(readFileSync(local, "utf8"));
+  return words.sort((a, b) => b.examRefs.length - a.examRefs.length);
+}
 async function noOverflow(page: Page) {
   expect(
     await page.evaluate(
@@ -52,11 +56,11 @@ test("admin course import, real cards, reimport, invalid import, backup and reco
     )
       requests.push(r.method() + " " + u.pathname);
   });
-  const data: Dataset = JSON.parse(readFileSync(local, "utf8"));
-  const word = data.words[0];
+  const [word, second] = orderedWords();
   await mockSpeech(page);
   await start(page);
   await button(page, "오늘 학습 시작").tap();
+  await expect(page.locator(".studybar")).toContainText("DAY 001");
   await expect(page.locator(".word")).toHaveText(word.word);
   await button(page, "영어 발음 듣기").tap();
   await expect(page.locator("body")).toHaveAttribute(
@@ -71,19 +75,11 @@ test("admin course import, real cards, reimport, invalid import, backup and reco
   await button(page, "즐겨찾기 추가").tap();
   await expect(button(page, "즐겨찾기 해제")).toBeVisible();
   await page.locator(".face").tap();
-  await expect(page.locator(".example")).toContainText(word.exampleEn!);
+  await expect(page.locator(".example")).toContainText(
+    word.exampleEn ?? word.usage!,
+  );
   await page.getByText("자세히 보기").tap();
-  await expect(page.locator(".more")).toContainText(word.senses[0].exampleEn);
-  for (const [i, sense] of word.senses.entries()) {
-    await button(page, `추가 예문 ${i + 1} 듣기`).tap();
-    await expect(page.locator("body")).toHaveAttribute(
-      "data-spoken-text",
-      sense.exampleEn,
-    );
-  }
-  await page.getByText("자세히 보기").tap();
-  await expect(page.locator("body")).not.toHaveAttribute("data-spoken-text");
-  await page.getByText("자세히 보기").tap();
+  await expect(page.locator(".more")).toContainText(word.examRefs.join(", "));
   await noOverflow(page);
   if (process.env.CAPTURE)
     await page.screenshot({
@@ -91,7 +87,7 @@ test("admin course import, real cards, reimport, invalid import, backup and reco
       fullPage: true,
     });
   await button(page, "애매함").tap();
-  await expect(page.locator(".word")).toHaveText(data.words[1].word);
+  await expect(page.locator(".word")).toHaveText(second.word);
   await expect(button(page, "암기함")).toBeEnabled();
   await nav(page, "홈");
   await expect(page.locator(".big")).toContainText("1 / 20개");
@@ -107,7 +103,7 @@ test("admin course import, real cards, reimport, invalid import, backup and reco
   await input(page).first().setInputFiles(local);
   await expect(page.locator(".big")).toContainText("1 / 20개");
   await button(page, "이어하기").tap();
-  await expect(page.locator(".word")).toHaveText(data.words[1].word);
+  await expect(page.locator(".word")).toHaveText(second.word);
   await nav(page, "홈");
   await nav(page, "설정");
   await button(page, "30개").click();
@@ -147,7 +143,7 @@ test("all-day search, normalized Korean, pagination, separate DAY practice and w
   page,
   browserName,
 }) => {
-  const data: Dataset = JSON.parse(readFileSync(local, "utf8"));
+  const words = orderedWords();
   await mockSpeech(page);
   await start(page);
   await nav(page, "단어장");
@@ -161,23 +157,39 @@ test("all-day search, normalized Korean, pagination, separate DAY practice and w
   ]);
   await expect(page.getByText("단어 3,000개")).toBeVisible();
   await expect(page.locator(".entry")).toHaveCount(20);
-  await expect(page.locator(".entry").first()).toContainText("0001");
+  await expect(page.locator(".entry").first()).toContainText(words[0].id);
   await button(page, "다음").click();
-  await expect(page.locator(".entry").first()).toContainText("0021");
+  await expect(page.locator(".entry").first()).toContainText(words[20].id);
   const search = page.getByRole("searchbox");
-  await search.fill(data.words[0].meaningsKo[0].normalize("NFD"));
-  await expect(page.locator(".entry").first()).toContainText(
-    data.words[0].word,
+  await search.fill(words[0].meaningsKo[0].normalize("NFD"));
+  await expect(page.locator(".entry").first()).toContainText(words[0].word);
+  const detailed = words.find((w) => w.senses.length)!;
+  await search.fill(detailed.id);
+  await page.locator(".entry").click();
+  await page.getByText("자세히 보기").tap();
+  await expect(page.locator(".more")).toContainText(
+    detailed.senses[0].exampleEn,
   );
-  await search.fill(data.words[2999].word.toUpperCase());
-  await expect(page.locator(".entry")).toContainText(data.words[2999].word);
+  for (const [i, sense] of detailed.senses.entries()) {
+    await button(page, `추가 예문 ${i + 1} 듣기`).tap();
+    await expect(page.locator("body")).toHaveAttribute(
+      "data-spoken-text",
+      sense.exampleEn,
+    );
+  }
+  await page.getByText("자세히 보기").tap();
+  await expect(page.locator("body")).not.toHaveAttribute("data-spoken-text");
+  await button(page, "닫기").click();
+  const phrase = words.find((w) => w.id === "3000")!;
+  await search.fill(phrase.word.toUpperCase());
+  await expect(page.locator(".entry")).toContainText(phrase.word);
   await search.fill("3000");
   await page.locator(".entry").click();
-  await expect(page.getByRole("dialog")).toContainText(data.words[2999].usage!);
+  await expect(page.getByRole("dialog")).toContainText(phrase.usage!);
   await button(page, "용례 듣기").tap();
   await expect(page.locator("body")).toHaveAttribute(
     "data-spoken-text",
-    data.words[2999].usage!,
+    phrase.usage!,
   );
   await page.getByRole("dialog").getByRole("button", { name: "닫기" }).click();
   await expect(page.locator("body")).not.toHaveAttribute("data-spoken-text");
@@ -191,12 +203,17 @@ test("all-day search, normalized Korean, pagination, separate DAY practice and w
   await nav(page, "복습");
   await button(page, "DAY별 학습하기").tap();
   await expect(page.getByRole("dialog").locator(".day")).toHaveCount(150);
+  await button(page, "DAY 001 학습하기").click();
+  await expect(page.locator(".word")).toHaveText(words[0].word);
+  await nav(page, "홈");
+  await nav(page, "복습");
+  await button(page, "DAY별 학습하기").tap();
   await button(page, "DAY 150 학습하기").click();
-  await expect(page.locator(".word")).toHaveText(data.words[2980].word);
+  await expect(page.locator(".word")).toHaveText(words[2980].word);
   for (let i = 1; i <= 14; i++) {
     await expect(button(page, "암기함")).toBeEnabled();
     await page.locator(".face").press("ArrowRight");
-    await expect(page.locator(".word")).toHaveText(data.words[2980 + i].word);
+    await expect(page.locator(".word")).toHaveText(words[2980 + i].word);
   }
   await page.locator(".face").click();
   await expect(page.locator(".example")).toContainText("용례");
@@ -208,10 +225,11 @@ test("all-day search, normalized Korean, pagination, separate DAY practice and w
     });
   await nav(page, "홈");
   await nav(page, "설정");
-  await page.getByLabel("학습 시작 순서").selectOption("148");
+  await page.getByLabel("학습 시작 순서").selectOption("2");
   await nav(page, "홈");
   await button(page, "오늘 학습 시작").click();
-  await expect(page.locator(".word")).toHaveText(data.words[2940].word);
+  await expect(page.locator(".studybar")).toContainText("DAY 002");
+  await expect(page.locator(".word")).toHaveText(words[20].word);
   await noOverflow(page);
   await nav(page, "홈");
   await nav(page, "단어장");
@@ -220,10 +238,10 @@ test("all-day search, normalized Korean, pagination, separate DAY practice and w
   await button(page, "학습 중").tap();
   await expect(page.locator(".entry")).toHaveCount(14);
   await button(page, "전체").tap();
-  const longest = data.words.reduce((a, b) =>
+  const longest = words.reduce((a, b) =>
     a.word.length > b.word.length ? a : b,
   );
-  const longestExample = data.words.reduce((a, b) =>
+  const longestExample = words.reduce((a, b) =>
     (a.exampleEn?.length ?? 0) > (b.exampleEn?.length ?? 0) ? a : b,
   );
   for (const w of [longest, longestExample]) {
@@ -279,7 +297,7 @@ test("extra sets require a tap, resume after reload and keep tomorrow's goal", a
   page,
   browserName,
 }) => {
-  const { words }: Dataset = JSON.parse(readFileSync(local, "utf8"));
+  const words = orderedWords();
   await page.clock.install({ time: new Date("2026-12-17T14:55:00Z") });
   await start(page);
   const starts: string[] = [];
