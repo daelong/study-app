@@ -32,7 +32,7 @@ test.use({
   hasTouch: true,
   isMobile: true,
 });
-test("ten sample cards: hide, swipe, navigate, resume, deduplicate and practise hard words", async ({
+test("ten sample cards: show translations, swipe, navigate, resume and practise hard words", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -45,10 +45,8 @@ test("ten sample cards: hide, swipe, navigate, resume, deduplicate and practise 
   const face = page.locator(".face");
   await expect(page.locator(".example p[lang]")).toHaveText(demo.words[0].exampleEn!);
   await expect(page.locator(".example mark")).toHaveText("in my sketchbook");
-  await expect(page.locator(".answer")).toHaveCount(0);
-  await expect(
-    page.getByText(demo.words[0].meaningsKo[0], { exact: true }),
-  ).toHaveCount(0);
+  await expect(page.locator(".answer h2")).toHaveText("내 스케치북에");
+  await expect(page.locator(".example p[lang] + .translation")).toHaveText(demo.words[0].translationKo!);
   await expect(page.locator(".controls button")).toHaveText([
     "이전",
     "애매함",
@@ -60,13 +58,9 @@ test("ten sample cards: hide, swipe, navigate, resume, deduplicate and practise 
   await expect(page.getByText(/개 평가 완료/)).toHaveCount(0);
   await button(page, "영어 발음 듣기").tap();
   await expect(page.getByRole("status")).toContainText("영어 발음");
-  await expect(face).toHaveAttribute("aria-expanded", "false");
   await button(page, "알림 닫기").click();
-  await page.locator(".prompt").tap();
-  await expect(page.locator(".answer h2")).toHaveText("내 스케치북에");
-  await expect(page.locator(".translation")).toHaveText(demo.words[0].translationKo!);
   await face.tap();
-  await expect(face).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(".translation")).toBeVisible();
   await page.locator(".flash").evaluate((card) => {
     for (const [type, x] of [
       ["touchstart", 285],
@@ -85,14 +79,13 @@ test("ten sample cards: hide, swipe, navigate, resume, deduplicate and practise 
     "aria-valuenow",
     "1",
   );
-  await face.press("Space");
-  await expect(face).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator(".translation")).toHaveText(demo.words[1].translationKo!);
   await button(page, "즐겨찾기 추가").tap();
   await expect(button(page, "즐겨찾기 해제")).toBeVisible();
   await page.reload();
   await expect(word).toHaveText(demo.words[1].word);
   await expect(button(page, "즐겨찾기 해제")).toBeVisible();
-  await expect(face).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator(".translation")).toHaveText(demo.words[1].translationKo!);
   await button(page, "애매함").tap();
   await expect(word).toHaveText(demo.words[2].word);
   await button(page, "이전").click();
@@ -111,8 +104,7 @@ test("ten sample cards: hide, swipe, navigate, resume, deduplicate and practise 
   );
   for (const i of [2, 3, 4, 5, 6, 7, 8, 9]) {
     await expect(word).toHaveText(demo.words[i].word);
-    await expect(face).toHaveAttribute("aria-expanded", "false");
-    await page.locator(".face").click();
+    await expect(page.locator(".translation")).toHaveText(demo.words[i].translationKo!);
     await button(page, i === 3 ? "애매함" : "암기함").click();
   }
   await expect(page.getByText("신규 학습 완료")).toBeVisible();
@@ -123,7 +115,7 @@ test("ten sample cards: hide, swipe, navigate, resume, deduplicate and practise 
   await button(page, "애매한 단어 2개 복습").click();
   await expect(word).toHaveText(demo.words[1].word);
   await page.reload();
-  await page.locator(".face").tap();
+  await expect(page.locator(".translation")).toHaveText(demo.words[1].translationKo!);
   await button(page, "암기함").tap();
   await expect(word).toHaveText(demo.words[3].word);
   await button(page, "애매함").tap();
@@ -140,17 +132,14 @@ test("local word and sentence playback respects speed, card actions and closing 
   await mockSpeech(page);
   await sample(page);
   const body = page.locator("body");
-  const face = page.locator(".face");
   await button(page, "영어 발음 듣기").tap();
   await expect(body).toHaveAttribute("data-spoken-text", demo.words[0].word);
-  await expect(face).toHaveAttribute("aria-expanded", "false");
-  await face.tap();
   await button(page, "예문 듣기").tap();
   await expect(body).toHaveAttribute(
     "data-spoken-text",
     demo.words[0].exampleEn!,
   );
-  await expect(face).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator(".translation")).toBeVisible();
   await expect(page.getByRole("progressbar")).toHaveAttribute(
     "aria-valuenow",
     "0",
@@ -159,10 +148,7 @@ test("local word and sentence playback respects speed, card actions and closing 
   await expect(body).not.toHaveAttribute("data-spoken-text");
   await button(page, "예문 듣기").tap();
   await page.evaluate(() => window.dispatchEvent(new Event("finish-speech")));
-  await button(page, "예문 듣기").tap();
-  await face.tap();
   await expect(body).not.toHaveAttribute("data-spoken-text");
-  await face.tap();
   await button(page, "예문 듣기").tap();
   await button(page, "암기함").tap();
   await expect(page.locator(".word")).toHaveText(demo.words[1].word);
@@ -205,7 +191,6 @@ test("media playback is requested only during speech and optional on unsupported
   await expect.poll(mode).toBe("playback");
   await page.evaluate(() => window.dispatchEvent(new Event("finish-speech")));
   await expect.poll(mode).toBe("ambient");
-  await page.locator(".face").tap();
   await button(page, "예문 듣기").tap();
   await expect.poll(mode).toBe("playback");
   await button(page, "예문 듣기 중지").tap();
@@ -256,10 +241,9 @@ test("mobile and desktop layout", async ({ page, browserName }) => {
   await shot(page, browserName + "home");
   await button(page, "오늘 학습 시작").click();
   await expect(page.locator(".word")).toBeVisible();
-  await shot(page, browserName + "face");
-  await page.locator(".face").click();
+  await expect(page.locator(".translation")).toBeVisible();
   await expect(page.locator(".answer")).toBeVisible();
-  await shot(page, browserName + "open");
+  await shot(page, browserName + "face");
   await page.getByRole("link", { name: "홈", exact: true }).click();
   await page.getByRole("link", { name: "설정" }).click();
   await button(page, "어둡게").click();
@@ -304,7 +288,6 @@ test("a failed write cannot advance a card or partially commit an event", async 
   page,
 }) => {
   await sample(page);
-  await page.locator(".face").click();
   await expect(button(page, "암기함")).toBeVisible();
   await page.evaluate(() => {
     const put = IDBObjectStore.prototype.put;
@@ -339,7 +322,6 @@ test("concurrent tabs cannot double rate the same card", async ({
   context,
 }) => {
   await sample(page);
-  await page.locator(".face").click();
   await expect(button(page, "암기함")).toBeVisible();
   const other = await context.newPage();
   await other.goto("/study");

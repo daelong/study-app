@@ -52,7 +52,8 @@ test("every course word has a complete sentence with a translated expression", (
   const invalid = orderedWords().filter((word) =>
     studyExamples(word, grade9.bookKey).some((item) =>
       !/[.?!]$/.test(item.text) || /[#\[\]]/.test(item.text) ||
-      !item.phrase.includes(" ") || !/[가-힣]/.test(item.meaning),
+      !item.phrase.includes(" ") || !/[가-힣]/.test(item.meaning) ||
+      !item.translation || !/[가-힣]/.test(item.translation),
     ),
   );
   expect(invalid.map((word) => word.id)).toEqual([]);
@@ -88,25 +89,21 @@ test("admin course import, real cards, reimport, invalid import, backup and reco
     "data-spoken-text",
     word.word,
   );
-  await expect(page.locator(".answer")).toHaveCount(0);
+  await expect(page.locator(".answer h2")).toHaveText("안정적인 물 공급");
+  await expect(page.locator(".example p[lang] + .translation")).toContainText("저수지");
   await expect(page.locator(".example mark")).toHaveText("a steady water supply");
   await button(page, "표현 듣기").tap();
   await expect(page.locator("body")).toHaveAttribute("data-spoken-text", "a steady water supply");
-  await expect(page.locator(".face")).toHaveAttribute("aria-expanded", "false");
   await button(page, "즐겨찾기 추가").tap();
   await expect(button(page, "즐겨찾기 해제")).toBeVisible();
-  await page.locator(".face").tap();
-  await expect(page.locator(".answer h2")).toHaveText("안정적인 물 공급");
-  await expect(page.locator(".translation")).toContainText("저수지");
   await button(page, "다음 표현").tap();
   await expect(page.locator(".example mark")).toHaveText("supply families with blankets");
-  await expect(page.locator(".answer")).toHaveCount(0);
-  await expect(page.locator(".face")).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(".answer h2")).toHaveText("가족들에게 담요를 지급하다");
+  await expect(page.locator(".translation")).toContainText("대피소");
   await button(page, "이전 표현").press("ArrowLeft");
   await expect(page.locator(".example mark")).toHaveText("a steady water supply");
   await expect(page.locator(".word")).toHaveText(word.word);
   await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
-  await page.locator(".face").tap();
   await page.getByText("자세히 보기").tap();
   await expect(page.locator(".more")).toContainText(word.exampleEn ?? word.usage!);
   await expect(page.locator(".more")).toContainText(word.examRefs.join(", "));
@@ -204,6 +201,7 @@ test("all-day search, normalized Korean, pagination, separate DAY practice and w
   await expect(page.locator("dialog .answer h2")).toHaveText([
     "휴식을 취하다", "버스를 타다", "책임을 지다", "시간이 걸린다",
   ]);
+  await expect(page.locator("dialog .translation")).toHaveCount(4);
   await noOverflow(page);
   await button(page, "닫기").click();
   await search.fill(words[0].meaningsKo[0].normalize("NFD"));
@@ -262,7 +260,6 @@ test("all-day search, normalized Korean, pagination, separate DAY practice and w
     await page.locator(".face").press("ArrowRight");
     await expect(page.locator(".word")).toHaveText(words[2980 + i].word);
   }
-  await page.locator(".face").click();
   await expect(page.locator(".example")).toContainText(
     words[2994].exampleEn ?? words[2994].usage!,
   );
@@ -320,7 +317,6 @@ test("rollover and due review are based on Seoul midnight", async ({
   await page.clock.install({ time: new Date("2026-12-17T14:58:00Z") });
   await start(page);
   await button(page, "오늘 학습 시작").click();
-  await page.locator(".face").click();
   await button(page, "애매함").click();
   await expect(page.getByRole("progressbar")).toHaveAttribute(
     "aria-valuenow",
@@ -335,7 +331,6 @@ test("rollover and due review are based on Seoul midnight", async ({
   await nav(page, "복습");
   await expect(button(page, "애매한 단어 1개")).toBeEnabled();
   await button(page, "복습 시작").click();
-  await page.locator(".face").click();
   await button(page, "암기함").click();
   await expect(page.getByText("복습 완료", { exact: true })).toBeVisible();
   await expect(page.getByText("1회", { exact: true })).toBeVisible();

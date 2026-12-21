@@ -190,26 +190,23 @@ export function Speak({
 }
 export function Answer({
   w,
-  revealed = true,
-  onSwitch,
+  study = false,
 }: {
   w: Vocab;
-  revealed?: boolean;
-  onSwitch?: () => void;
+  study?: boolean;
 }) {
   const { account } = useApp();
   const examples = studyExamples(w, account.library.book);
   const [index, setIndex] = useState(0);
   const active = examples[index];
   const original = w.exampleEn ?? w.usage!;
-  const numbered = !onSwitch && examples.length > 1;
+  const numbered = !study && examples.length > 1;
   const change = (step: number) => {
     setIndex((index + step + examples.length) % examples.length);
-    onSwitch?.();
   };
   return (
     <>
-      {onSwitch && examples.length > 1 && (
+      {study && examples.length > 1 && (
         <div
           className="expression-nav"
           onKeyDown={(e) => {
@@ -228,12 +225,13 @@ export function Answer({
           </button>
         </div>
       )}
-      {(onSwitch ? [active] : examples).map((item, i) => (
+      {(study ? [active] : examples).map((item, i) => (
         <div className="example" key={item.text}>
           <p lang="en">
             {item.before}{item.phrase && <mark>{item.phrase}</mark>}{item.after}
           </p>
-          <div className="example-audio" key={String(revealed)}>
+          {item.translation && <p className="translation">{item.translation}</p>}
+          <div className="example-audio">
             {item.phrase && item.phrase !== item.text.replace(/[.?!]$/, "") && (
               <Speak
                 text={item.phrase}
@@ -247,16 +245,13 @@ export function Answer({
               caption="문장"
             />
           </div>
-          {revealed && (
-            <div className="answer">
-              {item.phrase && <span className="muted text-sm">표현 뜻</span>}
-              <h2>{item.meaning}</h2>
-              {item.translation && <p className="translation">{item.translation}</p>}
-            </div>
-          )}
+          <div className="answer">
+            {item.phrase && <span className="muted text-sm">표현 뜻</span>}
+            <h2>{item.meaning}</h2>
+          </div>
         </div>
       ))}
-      {revealed && Boolean(w.sourcePage) && (
+      {Boolean(w.sourcePage) && (
         <details
           className="more"
           onToggle={(e) => {

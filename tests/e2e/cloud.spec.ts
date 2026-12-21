@@ -73,7 +73,6 @@ test("admin publishes once, learners auto-enroll with isolated progress, no uplo
   await other.reload();
   await expect(other.locator(".current-book")).toContainText("9급 공무원 영어");
   await button(other, "오늘 학습 시작").click();
-  await other.locator(".face").click();
   await button(other, "애매함").click();
   await expect(other.getByRole("progressbar")).toHaveAttribute(
     "aria-valuenow",
@@ -142,7 +141,6 @@ test("conflicting devices cannot overwrite the newer revision", async ({
   await other.goto("/");
   await login(other, owner);
   await button(other, "오늘 학습 시작").click();
-  await other.locator(".face").click();
   await button(other, "암기함").click();
   await expect(other.getByRole("progressbar")).toHaveAttribute(
     "aria-valuenow",
@@ -210,7 +208,6 @@ test("admin edition replacement, collision protection and reactivation", async (
   await button(page, "오늘 학습 시작").click();
   await button(page, "즐겨찾기 추가").click();
   await expect(button(page, "즐겨찾기 해제")).toBeVisible();
-  await page.locator(".face").click();
   await button(page, "암기함").click();
   await expect(page.getByRole("progressbar")).toHaveAttribute(
     "aria-valuenow",
@@ -339,7 +336,6 @@ test("encrypted private cache avoids repeated books and history, repairs damage 
   page.once("dialog", (d) => d.accept());
   await page.locator("input[type=file]").setInputFiles(asFile(book));
   await button(page, "오늘 학습 시작").click();
-  await page.locator(".face").click();
   await button(page, "암기함").click();
   await expect(page.getByRole("progressbar")).toHaveAttribute(
     "aria-valuenow",
@@ -387,7 +383,6 @@ test("encrypted private cache avoids repeated books and history, repairs damage 
   await page.reload();
   await expect(page.locator(".big")).toContainText("1 / 20개");
   await button(page, "이어하기").click();
-  await page.locator(".face").click();
   await button(page, "암기함").click();
   await expect(page.getByRole("progressbar")).toHaveAttribute(
     "aria-valuenow",
@@ -411,7 +406,6 @@ test("remote deltas, profile only, paged replacement, restart in flight, reset",
   page.once("dialog", (d) => d.accept());
   await page.locator("input[type=file]").setInputFiles(asFile(book));
   await button(page, "오늘 학습 시작").click();
-  await page.locator(".face").click();
   await button(page, "암기함").click();
   await expect(page.getByRole("progressbar")).toHaveAttribute(
     "aria-valuenow",
@@ -427,7 +421,6 @@ test("remote deltas, profile only, paged replacement, restart in flight, reset",
   await login(other, owner);
   await expect(other.locator(".big")).toContainText("1 / 20개");
   await button(other, "이어하기").click();
-  await other.locator(".face").click();
   await button(other, "암기함").click();
   await expect(other.getByRole("progressbar")).toHaveAttribute(
     "aria-valuenow",
@@ -526,7 +519,7 @@ test("remote deltas, profile only, paged replacement, restart in flight, reset",
   await other.close();
 });
 
-test("flips are local, consecutive grades stay enabled during a slow write and retry in order", async ({
+test("viewing translations does not write, consecutive grades stay enabled during a slow write and retry in order", async ({
   page,
 }) => {
   const owner = randomUUID();
@@ -556,10 +549,9 @@ test("flips are local, consecutive grades stay enabled during a slow write and r
     if (writes.length === 2) return route.fulfill({ status: 503, body: "{}" });
     return route.continue();
   });
-  await face.tap();
   await expect(page.locator(".answer")).toBeVisible();
   await face.tap();
-  await expect(face).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(".translation")).toBeVisible();
   expect(writes).toEqual([]);
   try {
     await button(page, "애매함").tap();
@@ -567,7 +559,6 @@ test("flips are local, consecutive grades stay enabled during a slow write and r
     await expect(button(page, "암기함")).toBeEnabled();
     await expect(button(page, "애매함")).toBeEnabled();
     await expect(page.getByText("저장 중")).toHaveCount(0);
-    await face.tap();
     await expect(page.locator(".answer")).toBeVisible();
     await button(page, "암기함").tap();
     await expect(word).toHaveText("third");

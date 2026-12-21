@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
-  Hand,
   Check,
   CircleHelp,
   LoaderCircle,
@@ -113,8 +112,6 @@ function Finished({ session }: { session: Session }) {
   );
 }
 
-// Only remember which face is open in this tab. Never send a flip to the server.
-const faceKey = "voca:open-face";
 function Card({ session }: { session: Session }) {
   const app = useApp();
   const { studyWords, events, save, busy, notice, waiting, retrying, account } =
@@ -129,26 +126,7 @@ function Card({ session }: { session: Session }) {
     ? events.findLast((e) => e.sessionId === s.id && e.wordId === id)
     : undefined;
   const touch = useRef<{ x: number; y: number } | null>(null);
-  const suppress = useRef(0);
-  const face = useRef<HTMLButtonElement>(null);
-  const position = [s.id, s.cursor, s.ratedIds.length].join(":");
-  const [openFace, setOpenFace] = useState(() => {
-    try {
-      return sessionStorage.getItem(faceKey);
-    } catch {
-      return null;
-    }
-  });
-  const revealed = openFace === position;
-  const toggle = () => {
-    const value = revealed ? "" : position;
-    setOpenFace(value);
-    try {
-      sessionStorage.setItem(faceKey, value);
-    } catch {
-      // The flashcard still works when browser storage is disabled.
-    }
-  };
+  const face = useRef<HTMLHeadingElement>(null);
   const evaluate = async (r: Rating) => {
     if (busy || previous) return;
     const result = rate(s, r);
@@ -181,13 +159,6 @@ function Card({ session }: { session: Session }) {
   useEffect(() => {
     function keyboard(e: KeyboardEvent) {
       if (e.altKey || e.metaKey || e.ctrlKey || e.repeat) return;
-      if (
-        e.code === "Space" &&
-        (e.target === document.body || e.target === face.current)
-      ) {
-        e.preventDefault();
-        face.current?.click();
-      }
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         e.preventDefault();
         move(e.key === "ArrowRight" ? 1 : -1);
@@ -233,10 +204,9 @@ function Card({ session }: { session: Session }) {
       </div>
       <Meter value={session.ratedIds.length} max={s.queue.length} />
       <article
-        className={"panel flash " + (revealed ? "open" : "")}
+        className="panel flash"
         key={id}
         onTouchStart={(e) => {
-          suppress.current = 0;
           touch.current =
             e.touches.length === 1 &&
             !(e.target as Element).closest(".sound, .expression-nav, details")
@@ -252,30 +222,12 @@ function Card({ session }: { session: Session }) {
             dx = t.clientX - touch.current.x,
             dy = t.clientY - touch.current.y;
           touch.current = null;
-          if (Math.abs(dx) > 12 || Math.abs(dy) > 12)
-            suppress.current = Date.now() + 400;
           if (Math.abs(dx) > 55 && Math.abs(dx) > 1.6 * Math.abs(dy))
             move(dx < 0 ? 1 : -1);
         }}
-        onClickCapture={(e) => {
-          if (Date.now() < suppress.current && e.detail > 0) {
-            e.stopPropagation();
-            e.preventDefault();
-          }
-        }}
-        onClick={(e) => {
-          if (!(e.target as HTMLElement).closest("button,details,.expression-nav"))
-            void toggle();
-        }}
       >
         <div className="wordhead">
-          <button
-            className="face"
-            ref={face}
-            onClick={toggle}
-            aria-expanded={revealed}
-            aria-label={w.word + (revealed ? " 뜻 숨기기" : " 뜻 보기")}
-          >
+          <h1 className="face" ref={face} tabIndex={-1}>
             <span className="word" lang="en">
               {w.word}
             </span>
@@ -284,19 +236,11 @@ function Card({ session }: { session: Session }) {
               {w.posInferred ? " *" : ""}
               {w.studyGroup && ` · ${w.studyGroup}`}
             </span>
-          </button>
+          </h1>
           <Speak text={w.word} />
         </div>
-        <Answer w={w} revealed={revealed} onSwitch={() => revealed && toggle()} />
-        {!revealed && (
-          <div className="prompt">
-            <p className="inline">
-              <Hand size={17} />
-              카드를 눌러 문맥 속 뜻 확인
-            </p>
-            {!previous && <p>왼쪽으로 밀면 암기함</p>}
-          </div>
-        )}
+        <Answer w={w} study />
+        {!previous && <p className="prompt">왼쪽으로 밀면 암기함</p>}
       </article>
       <div className="controls" aria-busy={busy}>
         {previous && (

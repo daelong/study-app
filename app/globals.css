@@ -637,7 +637,6 @@ nav svg {
   flex-direction: column;
   justify-content: center;
   position: relative;
-  cursor: pointer;
   text-align: center;
   padding: 24px;
   flex: 1;
@@ -671,6 +670,8 @@ nav svg {
   letter-spacing: -0.025em;
 }
 .pos {
+  font-weight: 500;
+  letter-spacing: normal;
   color: var(--sub);
   font-size: 14px;
 }
@@ -679,17 +680,9 @@ nav svg {
   color: var(--accent);
 }
 .prompt {
-  margin-top: 24px;
+  margin-top: 12px;
   color: var(--sub);
-  font-size: 15px;
-}
-.prompt p + p {
-  margin-top: 4px;
   font-size: 13px;
-}
-.open {
-  min-height: 0;
-  padding-top: 32px;
 }
 .answer {
   margin-top: 12px;
@@ -1262,11 +1255,8 @@ body:has(dialog[open]) {
   .study {
     padding-top: calc(6px + env(safe-area-inset-top));
   }
-  .open {
+  .flash {
     padding-block: 18px 12px;
-  }
-  .answer h2 {
-    margin-block: 12px;
   }
   .controls {
     padding-top: 12px;

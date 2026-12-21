@@ -5,8 +5,8 @@ import { demoExpressions } from "./demo";
 import type { Vocab } from "./schema";
 
 type Context = { meaning: string } & (
-  | { range: number[] }
-  | { frame: string }
+  | { range: number[]; translation?: string }
+  | { frame: string; translation: string }
   | { line: string; translation: string }
 );
 const contexts: Record<string, Context> = contextData;
@@ -21,14 +21,14 @@ function inContext(data: Context, text: string, translation: string | null) {
   if ("line" in data) return example(data.line, data.meaning, data.translation);
   if ("frame" in data) {
     const phrase = data.frame.startsWith("#") ? text[0].toUpperCase() + text.slice(1) : text;
-    return example(data.frame.replace("#", `[${phrase}]`), data.meaning, null);
+    return example(data.frame.replace("#", `[${phrase}]`), data.meaning, data.translation);
   }
   // Word offsets are zero-based and end-exclusive to preserve inflections.
   const words = text.split(" ");
   const [start, end] = data.range;
   words[start] = "[" + words[start];
   words[end - 1] = words[end - 1].replace(/([.,;:?!]*)$/, "]$1");
-  return example(words.join(" "), data.meaning, translation);
+  return example(words.join(" "), data.meaning, data.translation ?? translation);
 }
 
 export function studyExamples(w: Vocab, book: string | null) {
