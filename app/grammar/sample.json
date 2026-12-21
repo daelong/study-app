@@ -1,0 +1,57 @@
+{
+  "day": 1,
+  "title": "주어와 동사 찾기",
+  "rule": "누가 무엇을 하는지 먼저 찾으세요. 주어 뒤에 꾸미는 말이 길어도 현재형 동사의 수는 중심 명사에 맞춥니다.",
+  "example": "The number of birds [changes] with the seasons.",
+  "exampleKo": "새의 수는 계절에 따라 달라진다.",
+  "parts": [
+    { "role": "수식어", "text": "This spring," },
+    { "role": "주어", "text": "each page" },
+    { "role": "동사", "text": "will have" },
+    { "role": "목적어", "text": "a small map and a space for the date." }
+  ],
+  "translation": "올봄에는 각 쪽에 작은 지도와 날짜를 적을 칸이 생길 것이다.",
+  "note": "each page가 주어입니다. will과 원형 have가 함께 동사 역할을 하고, 지도와 날짜 칸이 목적어입니다.",
+  "questions": [
+    {
+      "id": 1,
+      "prompt": "The sketchbook on the steps _____ to Mina.",
+      "choices": ["belong", "belongs", "belonging", "to belong"],
+      "answer": 1,
+      "translation": "계단 위에 있는 스케치북은 미나의 것이다.",
+      "reason": "계단을 뜻하는 steps가 아니라 단수 명사 sketchbook에 동사를 맞춥니다."
+    },
+    {
+      "id": 2,
+      "prompt": "Birds in the meadow _____ at daybreak every morning.",
+      "choices": ["sing", "sings", "singing", "to sing"],
+      "answer": 0,
+      "translation": "초원의 새들은 매일 동이 틀 무렵 노래한다.",
+      "reason": "주어 Birds가 복수이고 반복되는 습관이므로 sing을 씁니다."
+    },
+    {
+      "id": 3,
+      "prompt": "Each of the drawings _____ a date on it.",
+      "choices": ["have", "having", "has", "to have"],
+      "answer": 2,
+      "translation": "그림마다 날짜가 적혀 있다.",
+      "reason": "Each는 하나씩을 가리키므로 단수 동사 has를 씁니다."
+    },
+    {
+      "id": 4,
+      "prompt": "The names of the volunteers _____ on this list.",
+      "choices": ["is", "being", "be", "are"],
+      "answer": 3,
+      "translation": "자원봉사자들의 이름이 이 목록에 있다.",
+      "reason": "중심 명사 names가 복수라서 are가 알맞습니다."
+    },
+    {
+      "id": 5,
+      "prompt": "The small map next to the sketches _____ the location of the nest.",
+      "choices": ["showing", "shows", "show", "to show"],
+      "answer": 1,
+      "translation": "스케치 옆의 작은 지도는 둥지의 위치를 보여 준다.",
+      "reason": "next to the sketches를 제외하면 단수 주어 The small map이 남습니다."
+    }
+  ]
+}

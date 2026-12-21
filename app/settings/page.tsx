@@ -92,7 +92,7 @@ export default function Preferences() {
             (account.library.book
               ? " 백업으로 모든 기기에 동기화되는 계정 진도"
               : " 백업으로 현재 진도") +
-            ", 설정, 학습 기록과 즐겨찾기를 덮어쓸까요?",
+            ", 설정, 학습 기록, 문법 오답과 즐겨찾기를 덮어쓸까요?",
         )
       )
         return;
@@ -116,14 +116,14 @@ export default function Preferences() {
         (account.library.book
           ? "모든 기기에 동기화되는 계정 진도입니다. "
           : "") +
-          "현재 단어장의 진도를 초기화할까요? 세션, 통계, 복습 기록과 즐겨찾기가 모두 삭제돼요. 단어장과 설정은 유지돼요.",
+          "현재 단어장의 진도를 초기화할까요? 세션, 통계, 복습 기록, 문법 오답과 즐겨찾기가 모두 삭제돼요. 단어장과 설정은 유지돼요.",
       )
     )
       return;
     if (
       await save({
         kind: "replace",
-        profile: { ...emptyProfile(), settings },
+        profile: { ...emptyProfile(), settings: { ...settings, grammarReviewIds: [] } },
         events: [],
       })
     )

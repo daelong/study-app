@@ -1,9 +1,10 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import { ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
 import { useApp } from "@/components/context";
-import { useNextLesson } from "@/components/shared";
+import { Choices, usePracticeDay } from "@/components/practice";
 import { dayLabel } from "@/lib/engine";
 import { studyExamples } from "@/lib/expressions";
 import { hasReading, inPassage, passageWords } from "@/lib/reading";
@@ -14,18 +15,9 @@ import "./reading.css";
 type Attempt = { picks: number[]; graded: boolean };
 
 export default function Reading() {
-  const { studyWords, dataset, account, profile, today } = useApp();
-  const next = useNextLesson();
+  const { studyWords, dataset, account } = useApp();
   const course = dataset.datasetId === "sample" ? [sample] : lessons;
-  const [day, setDay] = useState(() => {
-    const session = profile.active && profile.sessions[profile.active];
-    if (session && session.studyDate === today &&
-        (session.mode === "day" || session.mode === "new")) {
-      const word = studyWords.find((w) => w.id === session.queue[session.cursor]);
-      if (word) return word.day;
-    }
-    return next.word?.day ?? 1;
-  });
+  const [day, setDay] = usePracticeDay(course.length);
   const [attempts, setAttempts] = useState<Record<number, Attempt>>({});
   const heading = useRef<HTMLHeadingElement>(null);
   if (!hasReading(dataset.datasetId, account.library.book))
@@ -100,29 +92,11 @@ export default function Reading() {
           <p className="accent text-sm font-semibold">문제 {i + 1} · {q.type}</p>
           <fieldset>
             <legend>{q.prompt}</legend>
-            {q.choices.map((choice, j) => {
-              const selected = picks[i] === j;
-              const correct = graded && j === q.answer;
-              return (
-                <label key={j} className={correct ? "correct" : selected && graded ? "miss" : ""}>
-                  <input
-                    type="radio"
-                    name={`question-${i}`}
-                    checked={selected}
-                    disabled={graded}
-                    onChange={() => {
-                      const answers = picks.slice();
-                      answers[i] = j;
-                      update({ picks: answers, graded: false });
-                    }}
-                  />
-                  <span>{j + 1}</span>
-                  <span lang={/[가-힣]/.test(choice) ? "ko" : "en"}>{choice}</span>
-                  {correct && <b>정답</b>}
-                  {selected && graded && !correct && <b>내 답</b>}
-                </label>
-              );
-            })}
+            <Choices question={q} index={i} pick={picks[i]} graded={graded} onPick={(j) => {
+              const answers = picks.slice();
+              answers[i] = j;
+              update({ picks: answers, graded: false });
+            }} />
           </fieldset>
           {graded && (
             <div className="reason">
@@ -146,6 +120,11 @@ export default function Reading() {
         }}>
           채점하고 해설 보기
         </button>
+      )}
+      {graded && (
+        <Link className="secondary" href={`/grammar?day=${day}`} prefetch={false}>
+          {dayLabel(day)} 문법과 구문 분석 <ChevronRight size={18} />
+        </Link>
       )}
       {course.length > 1 && (
         <div className="row prevnext">

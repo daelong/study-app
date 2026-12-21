@@ -91,9 +91,14 @@ function Finished({ session }: { session: Session }) {
       </div>
       {day && (session.mode === "day" || session.mode === "new") &&
         hasReading(dataset.datasetId, account.library.book) && (
-          <Link href="/reading" className="secondary mb-3">
-            {dayLabel(day)} 독해 풀기 <ChevronRight size={18} />
-          </Link>
+          <div className="w-full space-y-3 mb-3">
+            <Link href={`/grammar?day=${day}`} className="secondary" prefetch={false}>
+              {dayLabel(day)} 문법 풀기 <ChevronRight size={18} />
+            </Link>
+            <Link href={`/reading?day=${day}`} className="secondary" prefetch={false}>
+              {dayLabel(day)} 독해 풀기 <ChevronRight size={18} />
+            </Link>
+          </div>
         )}
       {lesson.goalMet && <LessonButton lesson={lesson} />}
       {stats.retry.length > 0 && (

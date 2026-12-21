@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
   BookOpenText,
+  PenLine,
   House,
   Settings,
   RotateCcw,
@@ -53,6 +54,7 @@ const nav = [
   ["/", "홈", House],
   ["/review", "복습", RotateCcw],
   ["/words", "단어장", BookOpen],
+  ["/grammar", "문법", PenLine],
   ["/reading", "독해", BookOpenText],
   ["/settings", "설정", Settings],
 ] as const;
@@ -426,12 +428,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
             {dataset && (
               <nav aria-label="주 메뉴">
                 {nav.map(([url, name, Icon]) => {
-                  if (url === "/reading" && !hasReading(dataset.datasetId, book))
+                  const practice = url === "/reading" || url === "/grammar";
+                  if (practice && !hasReading(dataset.datasetId, book))
                     return null;
                   return (
                     <Link
                       key={url}
                       href={url}
+                      prefetch={practice ? false : undefined}
                       aria-current={path === url ? "page" : undefined}
                     >
                       <Icon size={22} />

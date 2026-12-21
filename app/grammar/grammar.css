@@ -1,0 +1,85 @@
+.grammar .heading .textbtn {
+  gap: 6px;
+  font-weight: 650;
+}
+.grammar .concept {
+  line-height: 1.65;
+}
+.grammar .concept h2 {
+  font-size: 21px;
+}
+.grammar .concept p {
+  margin-top: 8px;
+}
+.grammar .concept .grammar-example {
+  margin-top: 16px;
+  font-size: 18px;
+  letter-spacing: 0;
+}
+.grammar .grammar-example mark {
+  color: var(--accent);
+  background: var(--mint);
+  font-weight: 720;
+}
+.grammar .concept h3 {
+  margin-top: 20px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  font-size: 14px;
+}
+.grammar .syntax {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 8px;
+  margin: 15px 0;
+  align-items: end;
+}
+.grammar .syntax > span {
+  color: var(--sub);
+  max-width: 100%;
+}
+.grammar .syntax [data-role="주어"] {
+  color: var(--accent);
+}
+.grammar .syntax [data-role="동사"] {
+  color: light-dark(#225aa1, #91c6ff);
+}
+.grammar .syntax [data-role="목적어"] {
+  color: light-dark(#81439b, #deb0fb);
+}
+.grammar .syntax [data-role="보어"] {
+  color: var(--amber);
+}
+.grammar .syntax [data-role="연결어"] {
+  color: var(--red);
+}
+.grammar .syntax [lang="en"] {
+  display: block;
+  padding-bottom: 3px;
+  border-bottom: 2px solid currentColor;
+  font-size: 19px;
+  line-height: 1.45;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+.grammar .syntax small {
+  display: block;
+  margin-top: 3px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.grammar .quiz-head h2 {
+  scroll-margin-top: 90px;
+}
+.grammar .question legend {
+  line-height: 1.6;
+  letter-spacing: 0;
+}
+.grammar .question fieldset {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+}
+.grammar .question label {
+  margin-top: 0;
+}

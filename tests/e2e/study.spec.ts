@@ -32,6 +32,33 @@ test.use({
   hasTouch: true,
   isMobile: true,
 });
+test("grammar saves missed questions and removes them after a correct retry", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto("/");
+  await button(page, "샘플 단어 10개로 체험하기").click();
+  await page.getByRole("link", { name: "문법", exact: true }).click();
+  await expect(page.locator(".grammar-example mark")).toHaveText("changes");
+  await expect(page.locator(".syntax small")).toHaveText(["수식어", "주어", "동사", "목적어"]);
+  await expect(page.locator(".concept")).toContainText("올봄에는");
+  const submit = button(page, "채점하고 해설 보기");
+  await expect(submit).toBeDisabled();
+  for (const [i, pick] of [0, 0, 2, 3, 1].entries())
+    await page.locator("fieldset").nth(i).locator("label").nth(pick).tap();
+  await submit.click();
+  await expect(page.getByText("5문제 중 4개 정답")).toBeVisible();
+  await expect(page.locator(".reason")).toHaveCount(5);
+  await expect(page.locator(".reason").first()).toContainText("스케치북");
+  await width(page);
+  await page.reload();
+  await button(page, "오답 노트 1").click();
+  await expect(page.locator("fieldset")).toHaveCount(1);
+  await page.locator("fieldset label").nth(1).tap();
+  await submit.click();
+  await expect(page.getByText("1문제 중 1개 정답")).toBeVisible();
+  await page.reload();
+  await expect(button(page, "오답 노트 0")).toBeVisible();
+});
+
 test("reading practice grades both questions and shows translations until retry", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await page.goto("/");
@@ -131,6 +158,7 @@ test("ten sample cards: show translations, swipe, navigate, resume and practise 
     await button(page, i === 3 ? "애매함" : "암기함").click();
   }
   await expect(page.getByText("신규 학습 완료")).toBeVisible();
+  await expect(page.getByRole("link", { name: "DAY 001 문법 풀기" })).toBeVisible();
   await expect(page.getByRole("link", { name: "DAY 001 독해 풀기" })).toBeVisible();
   await expect(
     page.getByRole("button", { name: /다음 .*개 학습하기/ }),

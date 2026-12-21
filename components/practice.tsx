@@ -1,0 +1,56 @@
+"use client";
+import { useState } from "react";
+import { useApp } from "./context";
+import { useNextLesson } from "./shared";
+
+export function usePracticeDay(total: number) {
+  const { studyWords, profile, today } = useApp();
+  const next = useNextLesson();
+  const [day, setDay] = useState(() => {
+    if (total === 1) return 1;
+    const requested = typeof window === "undefined" ? 0
+      : Number(new URLSearchParams(window.location.search).get("day"));
+    if (Number.isInteger(requested) && requested >= 1 && requested <= total)
+      return requested;
+    const session = profile.active && profile.sessions[profile.active];
+    if (session && session.studyDate === today &&
+        (session.mode === "day" || session.mode === "new")) {
+      const word = studyWords.find((w) => w.id === session.queue[session.cursor]);
+      if (word) return word.day;
+    }
+    return next.word?.day ?? 1;
+  });
+  function change(to: number) {
+    window.history.replaceState(null, "", `?day=${to}`);
+    setDay(to);
+  }
+  return [day, change] as const;
+}
+
+export function Choices({ question, index, pick, graded, onPick }: {
+  question: { choices: string[]; answer: number };
+  index: number;
+  pick: number | undefined;
+  graded: boolean;
+  onPick: (choice: number) => void;
+}) {
+  return question.choices.map((choice, j) => {
+    const selected = pick === j;
+    const correct = graded && j === question.answer;
+    return (
+      <label key={j} className={correct ? "correct" : selected && graded ? "miss" : ""}>
+        <input
+          type="radio"
+          name={`question-${index}`}
+          checked={selected}
+          disabled={graded}
+          onChange={() => onPick(j)}
+        />
+        <span>{j + 1}</span>
+        <span lang={/[가-힣]/.test(choice) ? "ko" : "en"}>{choice}</span>
+        {correct && <b>정답</b>}
+        {selected && graded && !correct && <b>내 답</b>}
+      </label>
+    );
+  });
+}

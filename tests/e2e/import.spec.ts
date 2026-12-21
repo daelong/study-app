@@ -69,6 +69,20 @@ test("each passage uses at least three headwords from the reordered DAY", () => 
   expect(missing.map((item) => item.day)).toEqual([]);
 });
 
+test("grammar opens the matching DAY of reading practice", async ({ page }) => {
+  await start(page);
+  await nav(page, "문법");
+  const day = page.getByLabel("문법 DAY");
+  await expect(day.locator("option")).toHaveCount(150);
+  await day.selectOption("150");
+  await expect(page.locator(".syntax")).toContainText("Planners");
+  await expect(button(page, "다음 DAY")).toBeDisabled();
+  await noOverflow(page);
+  await nav(page, "DAY 150 독해 풀기");
+  await expect(page.getByLabel("독해 DAY")).toHaveValue("150");
+  await expect(page.locator(".passage")).toContainText("take a bus");
+});
+
 test("switching reading days keeps each set of answers separate", async ({ page }) => {
   await start(page);
   await nav(page, "독해");
