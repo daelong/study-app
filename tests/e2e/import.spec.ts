@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import type { Dataset } from "../../lib/schema";
 import grade9 from "../../lib/grade9-order.json";
 import { studyExamples } from "../../lib/expressions";
+import { passageWords } from "../../lib/reading";
+import lessons from "../../app/reading/passages.json";
 import { mockSpeech } from "./speech";
 
 const local = "private-output/voca3000.json";
@@ -57,6 +59,37 @@ test("every course word has a complete sentence with a translated expression", (
     ),
   );
   expect(invalid.map((word) => word.id)).toEqual([]);
+});
+
+test("each passage uses at least three headwords from the reordered DAY", () => {
+  const words = orderedWords().map((w, i) => ({ ...w, day: Math.floor(i / 20) + 1 }));
+  const missing = lessons.filter(
+    (item) => passageWords(words, item.day, item.passage).length < 3,
+  );
+  expect(missing.map((item) => item.day)).toEqual([]);
+});
+
+test("switching reading days keeps each set of answers separate", async ({ page }) => {
+  await start(page);
+  await nav(page, "독해");
+  const days = page.getByLabel("독해 DAY");
+  await expect(days.locator("option")).toHaveCount(150);
+  await expect(button(page, "이전 DAY")).toBeDisabled();
+  await page.locator("fieldset label").first().tap();
+  await days.selectOption("150");
+  await expect(page.locator(".passage")).toContainText("take a bus");
+  await expect(button(page, "다음 DAY")).toBeDisabled();
+  await expect(page.locator("input:checked")).toHaveCount(0);
+  await page.locator("fieldset").first().locator("label").first().tap();
+  await page.locator("fieldset").last().locator("label").first().tap();
+  await button(page, "채점하고 해설 보기").click();
+  await expect(page.locator(".interpretation")).toContainText("버스를 타다");
+  await expect(page.locator(".interpretation")).toContainText("책임을 지다");
+  await button(page, "이전 DAY").click();
+  await expect(days).toHaveValue("149");
+  await days.selectOption("1");
+  await expect(page.locator("input:checked")).toHaveCount(1);
+  await noOverflow(page);
 });
 
 test("admin course import, real cards, reimport, invalid import, backup and recovery", async ({

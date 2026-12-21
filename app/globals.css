@@ -1425,3 +1425,10 @@ body:has(dialog[open]) {
     padding-inline: 16px;
   }
 }
+@media (min-width: 700px) and (max-width: 800px) {
+  nav:has(a:nth-child(5)) a {
+    flex-direction: column;
+    gap: 2px;
+    font-size: 13px;
+  }
+}

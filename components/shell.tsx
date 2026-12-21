@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
+  BookOpenText,
   House,
   Settings,
   RotateCcw,
@@ -44,6 +45,7 @@ import { GoogleButton } from "./google-button";
 import { useAccountActions } from "./account";
 import { studyDate, studyOrder, summary, openSession } from "@/lib/engine";
 import { demo } from "@/lib/demo";
+import { hasReading } from "@/lib/reading";
 import { App } from "./context";
 import { Welcome } from "./welcome";
 
@@ -51,6 +53,7 @@ const nav = [
   ["/", "홈", House],
   ["/review", "복습", RotateCcw],
   ["/words", "단어장", BookOpen],
+  ["/reading", "독해", BookOpenText],
   ["/settings", "설정", Settings],
 ] as const;
 
@@ -422,16 +425,20 @@ export function Shell({ children }: { children: React.ReactNode }) {
             </Link>
             {dataset && (
               <nav aria-label="주 메뉴">
-                {nav.map(([url, name, Icon]) => (
-                  <Link
-                    key={url}
-                    href={url}
-                    aria-current={path === url ? "page" : undefined}
-                  >
-                    <Icon size={22} />
-                    {name}
-                  </Link>
-                ))}
+                {nav.map(([url, name, Icon]) => {
+                  if (url === "/reading" && !hasReading(dataset.datasetId, book))
+                    return null;
+                  return (
+                    <Link
+                      key={url}
+                      href={url}
+                      aria-current={path === url ? "page" : undefined}
+                    >
+                      <Icon size={22} />
+                      {name}
+                    </Link>
+                  );
+                })}
               </nav>
             )}
             <div className="top-actions">

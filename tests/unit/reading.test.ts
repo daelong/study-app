@@ -1,0 +1,43 @@
+import { expect, test } from "vitest";
+import lessons from "../../app/reading/passages.json";
+import sample from "../../app/reading/sample.json";
+import { demo } from "../../lib/demo";
+import grade9 from "../../lib/grade9-order.json";
+import { hasReading, passageWords } from "../../lib/reading";
+
+test("each DAY has its own translated passage and two four-choice questions", () => {
+  expect(lessons.map((item) => item.day)).toEqual(
+    Array.from({ length: 150 }, (_, i) => i + 1),
+  );
+  expect(new Set(lessons.map((item) => item.passage)).size).toBe(150);
+  for (const item of [...lessons, sample]) {
+    expect(item.passage.trim().split(/\s+/).length).toBeGreaterThanOrEqual(70);
+    expect(item.translation).toMatch(/[가-힣]/);
+    expect(item.questions).toHaveLength(2);
+    for (const q of item.questions) {
+      expect(q.prompt).toContain("?");
+      expect(q.choices).toHaveLength(4);
+      expect(new Set(q.choices).size).toBe(4);
+      expect(q.choices[q.answer]).toBeTruthy();
+      expect(q.explanation).toMatch(/[가-힣]/);
+      if (q.type === "문맥 어휘")
+        expect(item.passage.toLowerCase()).toContain(q.prompt.split("‘")[1].split("’")[0]);
+      if (q.type === "빈칸 추론") expect(item.passage).toContain("___");
+    }
+  }
+});
+
+test("only the matching edition and the separate sample offer reading practice", () => {
+  expect(hasReading("course", grade9.bookKey)).toBe(true);
+  expect(hasReading("course", "another-edition")).toBe(false);
+  expect(hasReading(demo.datasetId, null)).toBe(true);
+  expect(passageWords(demo.words, 1, sample.passage).map((w) => w.word))
+    .toEqual(["sketchbook", "daybreak", "meadow"]);
+});
+
+test("passage vocabulary matches complete words and phrases from that DAY", () => {
+  const words = ["in advance", "van", "apply"].map((word, i) => ({
+    ...demo.words[i], word, day: i === 2 ? 2 : 1,
+  }));
+  expect(passageWords(words, 1, "Apply IN ADVANCE.")).toEqual([words[0]]);
+});

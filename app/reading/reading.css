@@ -1,0 +1,108 @@
+.reading .passage {
+  margin-top: 16px;
+  font-size: 18px;
+  line-height: 1.8;
+  letter-spacing: 0;
+  word-break: normal;
+  white-space: pre-line;
+}
+.reading .interpretation,
+.reading .reason {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  line-height: 1.7;
+}
+.reading h3,
+.reading .reason strong {
+  color: var(--accent);
+  font-weight: 700;
+}
+.reading h3 + p,
+.reading .reason p {
+  margin-top: 6px;
+}
+.reading p + h3 {
+  margin-top: 18px;
+}
+.reading dl div {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 10px;
+  margin-top: 6px;
+}
+.reading dt {
+  font-weight: 650;
+}
+.reading dd {
+  color: var(--sub);
+}
+.reading fieldset {
+  min-width: 0;
+  margin-top: 6px;
+}
+.reading legend {
+  font-size: 18px;
+  font-weight: 700;
+  margin-bottom: 6px;
+  white-space: pre-line;
+}
+.reading label {
+  display: flex;
+  position: relative;
+  align-items: baseline;
+  gap: 10px;
+  min-height: 48px;
+  margin-top: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  line-height: 1.5;
+  cursor: pointer;
+}
+.reading label:has(:focus-visible) {
+  outline: 3px solid #53bfa9;
+  outline-offset: 2px;
+}
+.reading input {
+  position: absolute;
+  opacity: 0;
+}
+.reading input + span {
+  flex: none;
+  width: 23px;
+  font-size: 14px;
+  font-weight: 640;
+  text-align: center;
+  border-radius: 50%;
+  background: var(--fill);
+}
+.reading label:has(:checked),
+.reading label.correct {
+  background: var(--mint);
+  color: var(--accent);
+  border-color: currentColor;
+}
+.reading label:has(:checked) input + span {
+  background: var(--primary);
+  color: white;
+}
+.reading label:has(:disabled) {
+  cursor: default;
+}
+.reading label.miss:has(:checked) {
+  color: var(--red);
+  background: var(--rose);
+}
+.reading label.miss:has(:checked) input + span {
+  background: var(--surface);
+  color: var(--red);
+}
+.reading label b {
+  flex: none;
+  margin-left: auto;
+  font-size: 13px;
+}
+.reading [lang="en"] {
+  word-break: normal;
+}

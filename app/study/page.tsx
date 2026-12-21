@@ -27,6 +27,7 @@ import {
   studyDate,
 } from "@/lib/engine";
 import { ratedProfile } from "@/lib/ratings";
+import { hasReading } from "@/lib/reading";
 import { ratingLabels, type Rating, type Session } from "@/lib/schema";
 
 const ratings = [
@@ -44,9 +45,10 @@ const names = {
 };
 
 function Finished({ session }: { session: Session }) {
-  const { stats, start, events, dataset, waiting, retrying, account, profile } =
+  const { stats, start, events, dataset, waiting, retrying, account, profile, studyWords } =
     useApp();
   const lesson = useNextLesson();
+  const day = studyWords.find((w) => w.id === session.queue[session.cursor])?.day;
   const extra = session.mode === "new" && stats.fresh > profile.settings.goal;
   return (
     <section className="center panel finish pad">
@@ -87,6 +89,12 @@ function Finished({ session }: { session: Session }) {
           </b>
         </p>
       </div>
+      {day && (session.mode === "day" || session.mode === "new") &&
+        hasReading(dataset.datasetId, account.library.book) && (
+          <Link href="/reading" className="secondary mb-3">
+            {dayLabel(day)} 독해 풀기 <ChevronRight size={18} />
+          </Link>
+        )}
       {lesson.goalMet && <LessonButton lesson={lesson} />}
       {stats.retry.length > 0 && (
         <button

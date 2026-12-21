@@ -1,0 +1,21 @@
+{
+  "day": 1,
+  "passage": "Last spring, the town asked walkers to sketch the birds they saw in the meadow at daybreak. Volunteers filled one sketchbook after another, yet the final report listed only three species. The problem was not the quality of the drawings. Without a date and a location, researchers could not tell whether two people had seen the same bird. This spring, each page will have a small map and a space for the date. Even a rough drawing will be welcome.",
+  "translation": "지난봄 마을에서는 산책하는 사람들에게 동이 틀 무렵 초원에서 본 새들을 그려 달라고 부탁했다. 자원봉사자들이 스케치북을 여러 권 채웠지만 최종 보고서에 기록된 새는 세 종뿐이었다. 그림의 완성도가 문제는 아니었다. 날짜와 장소가 없어서 연구자들은 두 사람이 같은 새를 보았는지 판단할 수 없었다. 올봄에는 각 쪽에 작은 지도와 날짜를 적는 칸을 마련할 예정이다. 대략적으로 그린 그림도 환영한다.",
+  "questions": [
+    {
+      "type": "주제",
+      "prompt": "윗글의 주제로 가장 적절한 것은?",
+      "choices": ["The best time of year to watch birds", "Making volunteer observations more useful for research", "How to draw different species from memory", "Choosing a safe route through a meadow"],
+      "answer": 1,
+      "explanation": "그림은 많아도 관찰 시점과 장소가 없어 활용하기 어려웠다. 올해 기록 양식을 바꾸는 이유까지 포괄하는 주제는 자원봉사자의 관찰 자료를 더 유용하게 만드는 방법이다."
+    },
+    {
+      "type": "내용 일치",
+      "prompt": "윗글의 내용과 일치하는 것은?",
+      "choices": ["올봄에는 정교한 그림만 제출할 수 있다.", "지난봄에 수집한 그림은 세 장뿐이었다.", "올봄에는 스케치북 각 쪽에 지도가 들어간다.", "연구진은 두 사람이 같은 새를 보았다고 확정했다."],
+      "answer": 2,
+      "explanation": "each page will have a small map에서 모든 쪽에 작은 지도를 넣는다고 했다. 세 종은 최종 보고서에 기록된 새의 종류 수다."
+    }
+  ]
+}

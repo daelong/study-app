@@ -32,6 +32,29 @@ test.use({
   hasTouch: true,
   isMobile: true,
 });
+test("reading practice grades both questions and shows translations until retry", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto("/");
+  await button(page, "샘플 단어 10개로 체험하기").click();
+  await page.getByRole("link", { name: "독해", exact: true }).click();
+  const submit = button(page, "채점하고 해설 보기");
+  await expect(page.locator(".interpretation")).toHaveCount(0);
+  await page.locator("fieldset").first().locator("label").nth(1).tap();
+  await expect(submit).toBeDisabled();
+  await page.locator("fieldset").last().locator("label").first().tap();
+  await submit.click();
+  await expect(page.getByText("2문제 중 1개 정답")).toBeVisible();
+  await expect(page.locator(".interpretation")).toContainText("지난봄");
+  await expect(page.locator(".interpretation dt")).toHaveCount(3);
+  await expect(page.locator(".reason")).toHaveCount(2);
+  await expect(page.locator("label.miss")).toHaveCount(1);
+  await width(page);
+  await button(page, "다시 풀기").click();
+  await expect(page.locator("input:checked")).toHaveCount(0);
+  await expect(page.locator(".reason")).toHaveCount(0);
+  await expect(submit).toBeDisabled();
+});
+
 test("ten sample cards: show translations, swipe, navigate, resume and practise hard words", async ({
   page,
 }) => {
@@ -108,6 +131,7 @@ test("ten sample cards: show translations, swipe, navigate, resume and practise 
     await button(page, i === 3 ? "애매함" : "암기함").click();
   }
   await expect(page.getByText("신규 학습 완료")).toBeVisible();
+  await expect(page.getByRole("link", { name: "DAY 001 독해 풀기" })).toBeVisible();
   await expect(
     page.getByRole("button", { name: /다음 .*개 학습하기/ }),
   ).toHaveCount(0);
