@@ -142,7 +142,8 @@ test("admin course import, real cards, reimport, invalid import, backup and reco
     "data-spoken-text",
     word.word,
   );
-  await expect(page.locator(".answer h2")).toHaveText("안정적인 물 공급");
+  await expect(page.locator(".answer h2")).toHaveText(word.meaningsKo.join(" · "));
+  await expect(page.locator(".answer h2 + p")).toContainText("안정적인 물 공급");
   await expect(page.locator(".example p[lang] + .translation")).toContainText("저수지");
   await expect(page.locator(".example mark")).toHaveText("a steady water supply");
   await button(page, "표현 듣기").tap();
@@ -151,7 +152,8 @@ test("admin course import, real cards, reimport, invalid import, backup and reco
   await expect(button(page, "즐겨찾기 해제")).toBeVisible();
   await button(page, "다음 표현").tap();
   await expect(page.locator(".example mark")).toHaveText("supply families with blankets");
-  await expect(page.locator(".answer h2")).toHaveText("가족들에게 담요를 지급하다");
+  await expect(page.locator(".answer h2")).toHaveText(word.meaningsKo.join(" · "));
+  await expect(page.locator(".answer h2 + p")).toContainText("가족들에게 담요를 지급하다");
   await expect(page.locator(".translation")).toContainText("대피소");
   await button(page, "이전 표현").press("ArrowLeft");
   await expect(page.locator(".example mark")).toHaveText("a steady water supply");
@@ -251,7 +253,10 @@ test("all-day search, normalized Korean, pagination, separate DAY practice and w
   await expect(page.locator("dialog mark")).toHaveText([
     "take a break", "take a bus", "take responsibility", "It takes time",
   ]);
-  await expect(page.locator("dialog .answer h2")).toHaveText([
+  await expect(page.locator("dialog .answer h2")).toHaveText(
+    words.find((w) => w.word === "take")!.meaningsKo.join(" · "),
+  );
+  await expect(page.locator("dialog .answer p")).toContainText([
     "휴식을 취하다", "버스를 타다", "책임을 지다", "시간이 걸린다",
   ]);
   await expect(page.locator("dialog .translation")).toHaveCount(4);

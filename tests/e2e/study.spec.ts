@@ -163,7 +163,9 @@ test("ten sample cards: show translations, swipe, navigate, resume and practise 
   const face = page.locator(".face");
   await expect(page.locator(".example p[lang]")).toHaveText(demo.words[0].exampleEn!);
   await expect(page.locator(".example mark")).toHaveText("in my sketchbook");
-  await expect(page.locator(".answer h2")).toHaveText("내 스케치북에");
+  await expect(page.locator(".answer h2")).toHaveText("스케치북");
+  await expect(page.locator(".answer h2 + p")).toContainText("내 스케치북에");
+  await expect(page.locator(".answer p")).toHaveCSS("font-size", "14px");
   await expect(page.locator(".example p[lang] + .translation")).toHaveText(demo.words[0].translationKo!);
   await expect(page.locator(".controls button")).toHaveText([
     "이전",

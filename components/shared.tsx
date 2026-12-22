@@ -197,6 +197,7 @@ export function Answer({
 }) {
   const { account } = useApp();
   const examples = studyExamples(w, account.library.book);
+  const wordMeaning = w.meaningsKo.join(" · ");
   const [index, setIndex] = useState(0);
   const active = examples[index];
   const original = w.exampleEn ?? w.usage!;
@@ -227,6 +228,15 @@ export function Answer({
       )}
       {(study ? [active] : examples).map((item, i) => (
         <div className="example" key={item.text}>
+          <div className="answer space-y-1">
+            {i === 0 && <h2>{wordMeaning}</h2>}
+            {item.meaning !== wordMeaning && (
+              <p className="muted text-sm">
+                {item.phrase && <span className="mr-2 font-semibold">표현 뜻</span>}
+                {item.meaning}
+              </p>
+            )}
+          </div>
           <p lang="en">
             {item.before}{item.phrase && <mark>{item.phrase}</mark>}{item.after}
           </p>
@@ -245,10 +255,6 @@ export function Answer({
               caption="문장"
             />
           </div>
-          <div className="answer">
-            {item.phrase && <span className="muted text-sm">표현 뜻</span>}
-            <h2>{item.meaning}</h2>
-          </div>
         </div>
       ))}
       {Boolean(w.sourcePage) && (
@@ -262,9 +268,6 @@ export function Answer({
             자세히 보기
             <ChevronDown size={18} />
           </summary>
-          {active.meaning !== w.meaningsKo.join(" · ") && (
-            <p><b>단어 뜻</b>{w.meaningsKo.join(" · ")}</p>
-          )}
           {active.text !== original && (
             <div>
               <div className="row example-heading">

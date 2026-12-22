@@ -685,7 +685,7 @@ nav svg {
   font-size: 13px;
 }
 .answer {
-  margin-top: 12px;
+  margin-bottom: 12px;
   animation: appear 0.16s ease-out;
 }
 .answer h2 {
