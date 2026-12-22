@@ -1,4 +1,5 @@
 import grade9 from "./grade9-order.json";
+import { daySize, questionPosition } from "./practice";
 import {
   backupSchema,
   type Session,
@@ -255,8 +256,9 @@ export function readBackup(input: unknown) {
   const validId = (id: string) => Number(id) <= limit;
   if (
     !data.profile.bookmarks.every(validId) ||
-    (limit === 10 && data.profile.settings.grammarReviewIds?.some((id) => id > 5)) ||
-    (limit === 10 && data.profile.settings.readingReviewIds?.some((id) => id > 2)) ||
+    (limit === 10 && data.profile.settings.grammarReviewIds?.some((id) => questionPosition("grammar", id).day !== 1)) ||
+    (limit === 10 && data.profile.settings.readingReviewIds?.some((id) => questionPosition("reading", id).day !== 1)) ||
+    (limit === 10 && Object.values(data.profile.settings.practiceNext ?? {}).some((n) => n > daySize)) ||
     (limit === 10 && Object.keys(data.profile.settings.practiceAnswers ?? {}).some((d) => d !== "1")) ||
     (data.profile.settings.startDay ?? 1) > Math.ceil(limit / 20)
   )

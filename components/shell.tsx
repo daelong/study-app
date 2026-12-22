@@ -340,7 +340,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
     }
     const resuming =
       profile.active === mode && next.sessions[mode] === profile.sessions[mode];
-    if (resuming || (await edit(next))) router.push("/study");
+    if (resuming || (await save({ kind: "session", mode, profile: next })))
+      router.push("/study");
   };
   async function activate(data: Dataset | null) {
     const selectedTheme = dataset ? profile.settings.theme : color;
@@ -399,11 +400,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
   };
   function bookmark(id: string) {
     const list = profile.bookmarks;
-    void edit({
-      ...profile,
-      bookmarks: list.includes(id)
-        ? list.filter((x) => x !== id)
-        : [...list, id],
+    const marked = !list.includes(id);
+    void save({
+      kind: "bookmark", wordId: id, marked,
+      profile: {
+        ...profile,
+        bookmarks: marked ? [...list, id] : list.filter((x) => x !== id),
+      },
     });
   }
   const toggle = () => {

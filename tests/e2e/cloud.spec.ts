@@ -2,6 +2,8 @@ import { emptyProfile } from "../../lib/schema";
 import { test, expect, type Page } from "@playwright/test";
 import { demo } from "../../lib/demo";
 import { randomBytes, randomUUID } from "node:crypto";
+import { grammarQuestions } from "../../app/grammar/bank";
+import { readingQuestions } from "../../app/reading/bank";
 test.use({
   viewport: { width: 360, height: 740 },
   isMobile: true,
@@ -394,6 +396,57 @@ test("encrypted private cache avoids repeated books and history, repairs damage 
   );
 });
 
+test("practice commits one answer without a profile and rejects stale or invalid writes", async ({ page }) => {
+  const owner = randomUUID();
+  await page.goto("/");
+  await login(page, owner);
+  await button(page, "JSON 파일로 등록하기").waitFor();
+  const headers = { "X-Voca-Request": "1", Origin: "http://127.0.0.1:3168" };
+  const book = await page.request.post("/api/books", {
+    headers, data: { owner, dataset: makeBook("문항별 채점") },
+  });
+  expect(book.status()).toBe(200);
+  const { active: key } = await book.json();
+  const answer = grammarQuestions(150, false)[19].answer;
+  const first = {
+    kind: "practice", owner, key, revision: null, subject: "grammar",
+    number: 3000, pick: (answer + 1) % 4, review: false,
+  };
+  const write = (changes: Record<string, unknown>) =>
+    page.request.put("/api/study", { headers, data: { ...first, ...changes } });
+  const load = async () =>
+    (await (await page.request.get("/api/study?key=" + key)).json()).state;
+  for (const invalid of [
+    { profile: emptyProfile() }, { correct: true }, { subject: "words" },
+    { number: 0 }, { number: 3001 }, { pick: 4 }, { review: "false" },
+  ]) expect((await write(invalid)).status()).toBe(400);
+  expect((await write({ owner: randomUUID() })).status()).toBe(401);
+
+  const saved = await write({});
+  expect(saved.status()).toBe(200);
+  const result = await saved.json();
+  expect(result).toEqual({ revision: expect.any(String), cursor: "0" });
+  expect((await write({})).status()).toBe(409);
+  const pick = readingQuestions(2, false)[0].answer;
+  const second = await write({
+    revision: result.revision, subject: "reading", number: 21, pick,
+  });
+  expect(second.status()).toBe(200);
+  const state = await load();
+  expect(state.revision).not.toBe(result.revision);
+  expect(state.packed).toEqual([]);
+  const { settings } = state.profile;
+  expect(settings.practiceAnswers[150].grammar[19]).toBe(first.pick);
+  expect(settings.practiceAnswers[2].reading[0]).toBe(pick);
+  expect(settings.practiceNext).toEqual({ grammar: 1, reading: 22 });
+  expect(settings.grammarReviewIds).toEqual([3000]);
+  expect(settings.readingReviewIds).toEqual([]);
+  const retry = { pick: answer, review: true };
+  expect((await write({ ...retry, revision: result.revision })).status()).toBe(409);
+  expect((await write({ ...retry, revision: state.revision })).status()).toBe(200);
+  expect((await load()).profile.settings).toEqual({ ...settings, grammarReviewIds: [] });
+});
+
 test("remote deltas, profile only, paged replacement, restart in flight, reset", async ({
   page,
   browser,
@@ -624,6 +677,58 @@ async function beginQueueTest(page: Page) {
   await expect(page.locator(".studycount b")).toHaveText("1");
   return owner;
 }
+
+test("word writes send only session, bookmark and rating changes", async ({ page }) => {
+  const writes: Record<string, unknown>[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "PUT" && new URL(request.url()).pathname === "/api/study")
+      writes.push(request.postDataJSON());
+  });
+  const owner = await beginQueueTest(page);
+  await button(page, "즐겨찾기 추가").click();
+  await expect(button(page, "즐겨찾기 해제")).toBeVisible();
+  await button(page, "애매함").click();
+  await expect(page.locator(".studycount b")).toHaveText("2");
+  await expect(page.locator(".shell")).toHaveAttribute("data-pending-ratings", "0");
+  await nav(page, "홈");
+  await nav(page, "복습");
+  await button(page, "애매한 단어 1개").click();
+  await expect(page.locator(".studycount b")).toHaveText("1");
+  await nav(page, "홈");
+  await button(page, "이어하기").click();
+  await expect(page.locator(".studycount b")).toHaveText("2");
+  const [start, bookmark, rating, hard, resume] = writes;
+  expect(writes.map((w) => w.kind)).toEqual(["start", "bookmark", "rating", "start", "resume"]);
+  for (const w of writes) {
+    expect(w).not.toHaveProperty("profile");
+    expect(w).not.toHaveProperty("settings");
+    expect(w).not.toHaveProperty("sessions");
+    if (w.kind !== "start") expect(w).not.toHaveProperty("queue");
+  }
+  expect(start).toMatchObject({ owner, mode: "new", revision: null });
+  expect(start.queue).toHaveLength(20);
+  expect(bookmark).toMatchObject({ wordId: "0001", marked: true });
+  expect(rating).toMatchObject({
+    event: { wordId: "0001", sessionId: start.sessionId, rating: "hard" }, cursor: 1,
+  });
+  expect(hard).toMatchObject({ mode: "hard", queue: ["0001"] });
+  expect(resume).toMatchObject({ mode: "new", sessionId: start.sessionId });
+  const headers = { "X-Voca-Request": "1", Origin: "http://127.0.0.1:3168" };
+  for (const data of [
+    { ...start, queue: ["0001", "0001"] }, { ...bookmark, wordId: "3001" },
+    { ...rating, discard: ["day"] }, { ...resume, profile: emptyProfile() },
+  ]) expect((await page.request.put("/api/study", { headers, data })).status()).toBe(400);
+  expect((await page.request.put("/api/study", { headers, data: start })).status()).toBe(409);
+  const { state } = await (await page.request.get("/api/study?key=" + start.key)).json();
+  expect(state.packed).toHaveLength(1);
+  expect(state.profile).toMatchObject({
+    active: "new", bookmarks: ["0001"], settings: emptyProfile().settings,
+    sessions: {
+      new: { id: start.sessionId, cursor: 1, ratedIds: ["0001"], queue: start.queue },
+      hard: { id: hard.sessionId, ratedIds: [], queue: ["0001"] },
+    },
+  });
+});
 
 async function journalInfo(page: Page) {
   return page.evaluate(async () => {

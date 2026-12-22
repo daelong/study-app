@@ -1,102 +1,226 @@
 "use client";
-import { useState } from "react";
-import { updateReviewIds } from "@/lib/practice";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { ChevronLeft, ChevronRight, NotebookPen, RotateCcw } from "lucide-react";
+import {
+  daySize, nextUnanswered, positionOf, questionCount, questionPosition, recordAnswer,
+  type Question, type Subject,
+} from "@/lib/practice";
+import { hasReading } from "@/lib/reading";
 import { useApp } from "./context";
-import { useNextLesson } from "./shared";
+import { Meter } from "./shared";
 
-export function usePractice(subject: "grammar" | "reading", day: number) {
-  const { profile, edit } = useApp();
-  const key = subject === "grammar" ? "grammarReviewIds" : "readingReviewIds";
-  const pending = profile.settings[key] ?? [];
-  const answers = profile.settings.practiceAnswers ?? {};
-  const [drafts, setDrafts] = useState<Record<number, number[]>>({});
-  const [review, setReview] = useState<{ ids: number[]; picks: number[]; graded: boolean } | null>(null);
-  const completed = (d: number) => !!answers[d]?.[subject];
-  const picks = review?.picks ?? drafts[day] ?? answers[day]?.[subject] ?? [];
-  const graded = review ? review.graded : !drafts[day] && completed(day);
+const names = { grammar: "문법", reading: "독해" };
 
-  function openReview(open: boolean) {
-    const ids = subject === "grammar" ? pending.slice(0, 5) : pending;
-    setReview(open ? { ids, picks: [], graded: false } : null);
-  }
-  function pick(index: number, choice: number) {
-    const next = picks.slice();
-    next[index] = choice;
-    if (review) setReview({ ...review, picks: next });
-    else setDrafts({ ...drafts, [day]: next });
-  }
-  function retry() {
-    if (review) openReview(pending.length > 0);
-    else setDrafts({ ...drafts, [day]: [] });
-  }
-  async function submit(questions: { id: number; answer: number }[]) {
-    const ids = updateReviewIds(pending, questions, picks);
-    const settings = { ...profile.settings, [key]: ids };
-    // Only grading a full DAY replaces its last result, even on a perfect score.
-    if (!review) {
-      settings.practiceAnswers = { ...answers, [day]: { ...answers[day], [subject]: picks } };
-    }
-    const changed = ids.length !== pending.length || ids.some((id, i) => id !== pending[i]);
-    if ((!review || changed) && !(await edit({ ...profile, settings }))) return false;
-    if (review) setReview({ ...review, graded: true });
-    else {
-      const next = { ...drafts };
-      delete next[day];
-      setDrafts(next);
-    }
-    return true;
-  }
-  return { pending, review, openReview, picks, graded, completed, pick, retry, submit };
-}
-
-export function usePracticeDay(total: number) {
-  const { studyWords, profile, today } = useApp();
-  const next = useNextLesson();
-  const [day, setDay] = useState(() => {
-    if (total === 1) return 1;
-    const requested = typeof window === "undefined" ? 0
-      : Number(new URLSearchParams(window.location.search).get("day"));
-    if (Number.isInteger(requested) && requested >= 1 && requested <= total)
-      return requested;
-    const session = profile.active && profile.sessions[profile.active];
-    if (session && session.studyDate === today &&
-        (session.mode === "day" || session.mode === "new")) {
-      const word = studyWords.find((w) => w.id === session.queue[session.cursor]);
-      if (word) return word.day;
-    }
-    return next.word?.day ?? 1;
-  });
-  function change(to: number) {
-    window.history.replaceState(null, "", `?day=${to}`);
-    setDay(to);
-  }
-  return [day, change] as const;
-}
-
-export function Choices({ question, index, pick, graded, onPick }: {
-  question: { choices: string[]; answer: number };
-  index: number;
-  pick: number | undefined;
-  graded: boolean;
-  onPick: (choice: number) => void;
+export function Practice<Q extends Question>({ subject, questions, children }: {
+  subject: Subject;
+  questions: (group: number, sample: boolean) => Q[];
+  children: (question: Q, graded: boolean) => ReactNode;
 }) {
-  return question.choices.map((choice, j) => {
-    const selected = pick === j;
-    const correct = graded && j === question.answer;
-    return (
-      <label key={j} className={correct ? "correct" : selected && graded ? "miss" : ""}>
-        <input
-          type="radio"
-          name={`question-${index}`}
-          checked={selected}
-          disabled={graded}
-          onChange={() => onPick(j)}
-        />
-        <span>{j + 1}</span>
-        <span lang={/[가-힣]/.test(choice) ? "ko" : "en"}>{choice}</span>
-        {correct && <b>정답</b>}
-        {selected && graded && !correct && <b>내 답</b>}
-      </label>
-    );
+  const { dataset, account, profile, busy, save } = useApp();
+  const { settings } = profile;
+  const sample = dataset.datasetId === "sample";
+  const total = sample ? daySize : questionCount;
+  const name = names[subject];
+  const back = subject === "grammar" ? "문법으로" : "독해로";
+  const other = subject === "grammar" ? "reading" : "grammar";
+  const pending = (subject === "grammar" ? settings.grammarReviewIds : settings.readingReviewIds) ?? [];
+  const resume = nextUnanswered(settings, subject, total);
+  const params = useSearchParams();
+  const [current, setCurrent] = useState(() => {
+    const n = Number(params.get("question"));
+    if (Number.isInteger(n) && n >= 1 && n <= total) return n;
+    const day = Number(params.get("day"));
+    if (Number.isInteger(day) && day >= 1 && day <= total / daySize)
+      return (day - 1) * daySize + 1;
+    return resume ?? total;
   });
+  // Keep the reviewed item visible even after it leaves the queue.
+  const [review, setReview] = useState<number | null>(null);
+  const [draft, setDraft] = useState<number>();
+  const [retry, setRetry] = useState(false);
+  const [reviewed, setReviewed] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const result = useRef<HTMLDivElement>(null);
+  const jump = useRef<HTMLDetailsElement>(null);
+  const number = review || current;
+  const { day, index } = positionOf(number);
+  const bank = useMemo(() => {
+    const cache = new Map<number, Q[]>();
+    return (group: number) => {
+      if (!cache.has(group)) cache.set(group, questions(group, sample));
+      return cache.get(group)!;
+    };
+  }, [questions, sample]);
+  const scores = useMemo(() => {
+    let count = 0, correct = 0;
+    for (const [key, answers] of Object.entries(settings.practiceAnswers ?? {})) {
+      answers[subject]?.forEach((pick, i) => {
+        if (pick == null) return;
+        count++;
+        if (pick === bank(Number(key))[i].answer) correct++;
+      });
+    }
+    return { count, correct };
+  }, [bank, settings.practiceAnswers, subject]);
+  if (!hasReading(dataset.datasetId, account.library.book))
+    return <main className="page">이 판본에는 연결된 {name} 문제가 없습니다.</main>;
+
+  const q = bank(day)[index];
+  const saved = settings.practiceAnswers?.[day]?.[subject]?.[index];
+  const graded = review !== null ? reviewed : !retry && saved != null;
+  const pick = graded && review === null ? saved : draft;
+  const complete = scores.count === total;
+
+  function top() {
+    setDraft(undefined);
+    setRetry(false);
+    setReviewed(false);
+    if (jump.current) jump.current.open = false;
+    heading.current?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
+  function go(to: number) {
+    setCurrent(to);
+    window.history.replaceState(null, "", `?question=${to}`);
+    setReview(null);
+    top();
+  }
+  function openReview() {
+    if (pending.length) {
+      const pos = questionPosition(subject, pending[0]);
+      setReview((pos.day - 1) * daySize + pos.index + 1);
+    } else setReview(0);
+    top();
+  }
+  async function grade() {
+    if (pick == null || graded || busy) return;
+    const reviewing = review !== null;
+    const next = recordAnswer(settings, subject, number, q.answer, pick, reviewing, total);
+    const committed = await save({
+      kind: "practice", subject, number, pick, review: reviewing,
+      profile: { ...profile, settings: next },
+    });
+    if (!committed) return;
+    if (review !== null) setReviewed(true);
+    else {
+      window.history.replaceState(null, "", `?question=${number}`);
+      setRetry(false);
+      setDraft(undefined);
+    }
+    requestAnimationFrame(() => {
+      result.current?.focus({ preventScroll: true });
+      result.current?.scrollIntoView({ block: "nearest" });
+    });
+  }
+
+  const header = (
+    <div className="row heading">
+      <h1 ref={heading} tabIndex={-1}>{review !== null ? "오답 노트" : name + " 연습"}</h1>
+      <button className="textbtn accent" disabled={busy}
+        onClick={review !== null ? () => go(current) : openReview}>
+        <NotebookPen size={18} />{review !== null ? back : `오답 노트 ${pending.length}`}
+      </button>
+    </div>
+  );
+  if (review === 0)
+    return <main className="page reading">{header}<p className="muted">복습할 오답이 없어요.</p></main>;
+
+  return (
+    <main className={`page reading ${subject === "grammar" ? "grammar" : ""} space-y-4`}>
+      {header}
+      {review !== null ? (
+        <p className="muted">남은 오답 {pending.length}개 · 다시 맞히면 목록에서 빠져요.</p>
+      ) : (
+        <section className="practice-progress">
+          <div className="row">
+            <strong>{sample && "체험 · "}{scores.count.toLocaleString("ko-KR")} / {total.toLocaleString("ko-KR")}문제 완료</strong>
+            <span>정답 {scores.correct.toLocaleString("ko-KR")}개</span>
+          </div>
+          <Meter value={scores.count} max={total} />
+          <details ref={jump}>
+            <summary className="row">
+              <strong>문제 {number.toLocaleString("ko-KR")}</strong>
+              <span className="inline">번호로 이동 <ChevronRight size={16} /></span>
+            </summary>
+            <form className="row" onSubmit={(event) => {
+              event.preventDefault();
+              go(Number(new FormData(event.currentTarget).get("number")));
+            }}>
+              <input aria-label="문제 번호" name="number" type="number" inputMode="numeric"
+                required min={1} max={total} placeholder={`1 ~ ${total}`} disabled={busy} />
+              <button className="textbtn accent" disabled={busy}>이동</button>
+              {resume && <button type="button" className="textbtn" disabled={busy}
+                onClick={() => go(resume)}>이어 풀기</button>}
+            </form>
+          </details>
+        </section>
+      )}
+      {children(q, graded)}
+      <section className="panel pad question" key={number}>
+        <p className="accent text-sm font-semibold">
+          {review !== null && `문제 ${number} · `}{q.type}
+        </p>
+        <fieldset disabled={busy}>
+          <legend lang={subject === "grammar" ? "en" : "ko"}>
+            {graded && subject === "grammar" ? q.prompt.replace("_____", q.choices[q.answer]) : q.prompt}
+          </legend>
+          {q.choices.map((choice, i) => {
+            const selected = pick === i;
+            const correct = graded && i === q.answer;
+            return (
+              <label key={i} className={correct ? "correct" : selected && graded ? "miss" : ""}>
+                <input type="radio" name="choice" checked={selected} disabled={graded}
+                  onChange={() => setDraft(i)} />
+                <span>{i + 1}</span>
+                <span lang={/[가-힣]/.test(choice) ? "ko" : "en"}>{choice}</span>
+                {correct && <b>정답</b>}
+                {selected && graded && !correct && <b>내 답</b>}
+              </label>
+            );
+          })}
+        </fieldset>
+        {graded && (
+          <div className="reason" ref={result} tabIndex={-1} aria-live="polite">
+            <strong>{pick === q.answer ? "맞았어요" : "틀렸어요"} · 정답 {q.answer + 1}번</strong>
+            {q.translation && <p>{q.translation}</p>}
+            <p>{q.explanation}</p>
+          </div>
+        )}
+      </section>
+      {complete && graded && review === null && (
+        <p className="accent text-center font-semibold">{name} {total.toLocaleString("ko-KR")}문제를 모두 풀었어요.</p>
+      )}
+      {!graded ? (
+        <button className="primary" disabled={busy || pick == null} onClick={grade}>채점하고 해설 보기</button>
+      ) : review !== null ? (
+        <button className="primary" disabled={busy} onClick={pending.length ? openReview : () => go(current)}>
+          {pending.length ? "남은 오답 풀기" : back + " 돌아가기"}<ChevronRight />
+        </button>
+      ) : (
+        <button className="primary" disabled={busy}
+          onClick={() => go(number < total ? number + 1 : resume ?? 1)}>
+          {number < total ? "다음 문제" : resume ? "남은 문제 이어 풀기" : "처음부터 보기"}<ChevronRight />
+        </button>
+      )}
+      {review === null && (
+        <>
+          <div className="row prevnext">
+            <button disabled={busy || number === 1} onClick={() => go(number - 1)}><ChevronLeft />이전 문제</button>
+            {graded ? (
+              <button disabled={busy} onClick={() => { top(); setRetry(true); }}>
+                <RotateCcw size={16} />다시 풀기
+              </button>
+            ) : (
+              <button disabled={busy || number === total} onClick={() => go(number + 1)}>건너뛰기<ChevronRight /></button>
+            )}
+          </div>
+          <Link className="secondary" href={`/${other}`} prefetch={false}>
+            {names[other]} 이어 풀기 <ChevronRight />
+          </Link>
+        </>
+      )}
+    </main>
+  );
 }

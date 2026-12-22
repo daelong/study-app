@@ -13,6 +13,10 @@ declare
   other_event jsonb:='[["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",2,1,1797552011123]]';
   last_event jsonb:='[["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",3,0,1797552013123]]';
   batch jsonb;
+  graded jsonb;
+  word_profile jsonb;
+  rating jsonb:='{"kind":"rating","event":["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",1,2,1797552000123],
+    "cursor":1,"discard":[]}';
   v jsonb;
   token text;
   rev uuid;
@@ -30,6 +34,10 @@ begin
     or has_function_privilege('anon','public.voca_catalog(text,jsonb)','execute')
     or has_function_privilege('anon','public.voca_changes(text,uuid,bigint,uuid)','execute')
     or has_function_privilege('anon','public.commit_voca_study(text,uuid,jsonb,jsonb,boolean)','execute')
+    or has_function_privilege('anon','public.commit_voca_practice(text,uuid,text,integer,integer,boolean,boolean)','execute')
+    or has_function_privilege('anon','voca_private.commit_practice(text,uuid,text,integer,integer,boolean,boolean)','execute')
+    or has_function_privilege('anon','public.commit_voca_word(text,uuid,jsonb)','execute')
+    or has_function_privilege('anon','voca_private.commit_word(text,uuid,jsonb)','execute')
     then raise exception 'unexpected grants'; end if;
   insert into auth.users(id) values(a),(b);
   insert into voca_private.admins values(a);
@@ -88,9 +96,32 @@ begin
   if public.voca_changes(k,null,0)->'packed' is distinct from first_event||other_event||last_event
     then raise exception 'interleaved'; end if;
   rev:=(v->>'revision')::uuid;
-  v:=public.commit_voca_study(k,rev,profile,'[]',false);
+  v:=public.commit_voca_study(k,rev,profile||'{"bookmarks":["0001"],"settings":{"theme":"dark",
+    "grammarReviewIds":[751,3],"practiceNext":{"reading":7},
+    "practiceAnswers":{"1":{"grammar":[1,0,2,3,1],"reading":[1,2]}}}}','[]',false);
   if public.voca_changes(k,rev,3)->'packed'<>'[]'::jsonb then raise exception 'profile delta'; end if;
   rev:=(v->>'revision')::uuid;
+  v:=public.commit_voca_practice(k,rev,'grammar',6,2,false,false);
+  if v->>'cursor' is distinct from '3' or v ? 'profile' or v->>'revision' is not distinct from rev::text
+    then raise exception 'practice commit'; end if;
+  begin
+    perform public.commit_voca_practice(k,rev,'grammar',6,1,true,false);
+    raise exception 'stale practice'; exception when sqlstate 'PT409' then null;
+  end;
+  rev:=(v->>'revision')::uuid;
+  graded:=public.voca_changes(k,null,3)->'profile';
+  if graded#>'{settings,practiceAnswers,1,grammar}' is distinct from
+      '[1,0,2,3,1,2,null,null,null,null,null,null,null,null,null,null,null,null,null,null]'::jsonb
+    or graded#>'{settings,practiceAnswers,1,reading}' is distinct from '[1,2]'::jsonb
+    or graded#>'{settings,practiceNext}' is distinct from '{"grammar":7,"reading":7}'::jsonb
+    or graded#>'{settings,grammarReviewIds}' is distinct from '[3,751]'::jsonb
+    or graded#>>'{settings,theme}' is distinct from 'dark' or graded->'bookmarks' is distinct from '["0001"]'::jsonb
+    then raise exception 'practice preservation'; end if;
+  v:=public.commit_voca_practice(k,rev,'grammar',6,1,true,true);
+  rev:=(v->>'revision')::uuid;
+  if public.voca_changes(k,null,0)->'profile' is distinct from jsonb_set(graded,'{settings,grammarReviewIds}','[3]')
+    or public.voca_changes(k,null,0)->'packed' is distinct from first_event||other_event||last_event
+    then raise exception 'review changed original grade or word history'; end if;
   select jsonb_agg(jsonb_build_array(repeat('c',32),i,i%3,1797552013123+i) order by i)
     into batch from generate_series(1,501) i;
   v:=public.commit_voca_study(k,rev,profile,batch,true);
@@ -104,6 +135,105 @@ begin
   if public.voca_changes(k,null,cursor_before,rev)->>'restart' is distinct from 'true'
     or public.voca_changes(k,null,3)->>'cursor' is distinct from '0' then raise exception 'reset'; end if;
   perform public.voca_catalog(k2,book);
+  v:=public.commit_voca_practice(k2,null,'reading',3000,0,false,false);
+  rev:=(v->>'revision')::uuid;
+  graded:=public.voca_changes(k2,null,0)->'profile';
+  if v->>'cursor' is distinct from '0' or graded#>>'{settings,theme}' is distinct from 'system'
+    or graded#>'{settings,practiceAnswers,150,reading,19}' is distinct from '0'::jsonb
+    or graded#>'{settings,practiceNext}' is distinct from '{"reading":1}'::jsonb
+    or graded#>'{settings,readingReviewIds}' is distinct from '[3000]'::jsonb
+    then raise exception 'first practice'; end if;
+  begin
+    perform public.commit_voca_practice(k2,null,'reading',1,1,true,false);
+    raise exception 'duplicate first practice'; exception when sqlstate 'PT409' then null;
+  end;
+  begin
+    perform public.commit_voca_practice(k2,rev,'reading',3001,1,false,false);
+    raise exception 'invalid question'; exception when sqlstate 'PT400' then null;
+  end;
+  begin
+    perform public.commit_voca_practice(k2,rev,'grammar',1,4,false,false);
+    raise exception 'invalid pick'; exception when sqlstate 'PT400' then null;
+  end;
+  begin
+    perform public.commit_voca_practice(k2,rev,'other',1,1,false,false);
+    raise exception 'invalid subject'; exception when sqlstate 'PT400' then null;
+  end;
+  perform set_config('request.jwt.claim.sub',b::text,true);
+  begin
+    perform public.commit_voca_practice(k2,rev,'reading',1,1,true,false);
+    raise exception 'different learner'; exception when sqlstate 'PT409' then null;
+  end;
+  begin
+    perform public.commit_voca_word(k2,rev,'{"kind":"bookmark","wordId":"0001","marked":true}');
+    raise exception 'foreign word revision'; exception when sqlstate 'PT409' then null;
+  end;
+  v:=public.commit_voca_word(k2,null,'{"kind":"bookmark","wordId":"0001","marked":true}');
+  if public.voca_changes(k2,null,0)#>>'{profile,settings,theme}' is distinct from 'system'
+    then raise exception 'first bookmark'; end if;
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  if public.voca_changes(k2,null,0)->'profile' is distinct from graded then raise exception 'practice isolation'; end if;
+  begin
+    perform public.commit_voca_word(k2,rev,'{"kind":"start","mode":"day","studyDate":"2026-12-18",
+      "sessionId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","queue":["0001","0001"]}');
+    raise exception 'duplicate queue'; exception when sqlstate 'PT400' then null;
+  end;
+  v:=public.commit_voca_word(k2,rev,'{"kind":"start","mode":"day","studyDate":"2026-12-18",
+    "sessionId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","queue":["0001","0003"]}');
+  if v ? 'profile' or v->>'cursor' is distinct from '0' then raise exception 'start response'; end if;
+  begin
+    perform public.commit_voca_word(k2,rev,rating);
+    raise exception 'stale rating'; exception when sqlstate 'PT409' then null;
+  end;
+  rev:=(v->>'revision')::uuid;
+  begin
+    perform public.commit_voca_word(k2,rev,rating||'{"profile":{}}');
+    raise exception 'unexpected profile'; exception when sqlstate 'PT400' then null;
+  end;
+  begin
+    perform public.commit_voca_word(k2,rev,jsonb_set(rating,'{event,1}','2'));
+    raise exception 'word outside queue'; exception when sqlstate 'PT400' then null;
+  end;
+  begin
+    perform public.commit_voca_word(k2,rev,jsonb_set(rating,'{event,3}','0'));
+    raise exception 'wrong study date'; exception when sqlstate 'PT400' then null;
+  end;
+  v:=public.commit_voca_word(k2,rev,'{"kind":"start","mode":"hard","studyDate":"2026-12-18",
+    "sessionId":"cccccccccccccccccccccccccccccccc","queue":["0003"]}');
+  rev:=(v->>'revision')::uuid;
+  begin
+    perform public.commit_voca_word(k2,rev,rating||'{"discard":["hard"]}');
+    raise exception 'inactive discard'; exception when sqlstate 'PT400' then null;
+  end;
+  v:=public.commit_voca_word(k2,rev,rating);
+  rev:=(v->>'revision')::uuid;
+  word_profile:=public.voca_changes(k2,null,0)->'profile';
+  if word_profile->>'active' is distinct from 'hard' or word_profile#>>'{sessions,day,cursor}' is distinct from '1'
+    or word_profile#>'{sessions,day,ratedIds}' is distinct from '["0001"]'::jsonb
+    then raise exception 'inactive rating'; end if;
+  begin
+    perform public.commit_voca_word(k2,rev,rating);
+    raise exception 'duplicate word rating'; exception when sqlstate 'PT409' then null;
+  end;
+  v:=public.commit_voca_word(k2,rev,'{"kind":"resume","mode":"day","sessionId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}');
+  v:=public.commit_voca_word(k2,(v->>'revision')::uuid,'{"kind":"bookmark","wordId":"0003","marked":true}');
+  v:=public.commit_voca_word(k2,(v->>'revision')::uuid,
+    rating||jsonb_build_object('event',last_event->0,'discard','["hard"]'::jsonb));
+  word_profile:=public.voca_changes(k2,null,0)->'profile';
+  if word_profile->>'active' is distinct from 'day' or word_profile->'sessions' ? 'hard'
+    or word_profile->'bookmarks' is distinct from '["0003"]'::jsonb
+    or word_profile->'settings' is distinct from graded->'settings'
+    or word_profile#>'{sessions,day,ratedIds}' is distinct from '["0001","0003"]'::jsonb
+    then raise exception 'word patch preservation'; end if;
+  v:=public.commit_voca_word(k2,(v->>'revision')::uuid,
+    rating||jsonb_build_object('event',other_event->0,'cursor',null));
+  if v->>'cursor' is distinct from '3' or public.voca_changes(k2,null,0)->'profile' is distinct from word_profile
+    or public.voca_changes(k2,null,0)->'packed' is distinct from first_event||last_event||other_event
+    then raise exception 'orphan rating'; end if;
+  v:=public.commit_voca_word(k2,(v->>'revision')::uuid,'{"kind":"bookmark","wordId":"0003","marked":false}');
+  rev:=(v->>'revision')::uuid;
+  if public.voca_changes(k2,null,0)#>'{profile,bookmarks}' is distinct from '[]'::jsonb
+    then raise exception 'bookmark removal'; end if;
   begin
     perform public.voca_course_book(k); raise exception 'old edition'; exception when sqlstate 'PT404' then null;
   end;
@@ -111,6 +241,10 @@ begin
     perform public.commit_voca_study(k,null,profile,'[]',false); raise exception 'stale edition'; exception when sqlstate 'PT409' then null;
   end;
   perform public.voca_catalog(k,book);
+  begin
+    perform public.commit_voca_practice(k2,rev,'reading',1,1,true,false);
+    raise exception 'inactive edition'; exception when sqlstate 'PT409' then null;
+  end;
   perform set_config('request.jwt.claim.sub',b::text,true);
   if public.voca_changes(k,null,0)->'packed' is distinct from other_event then raise exception 'lost history'; end if;
   reset role;

@@ -140,11 +140,81 @@ createServer(async (req, res) => {
       packed: existing.events.slice(start, end),
     });
   }
-  if (pathname === "/rest/v1/rpc/commit_voca_study") {
+  const practice = pathname === "/rest/v1/rpc/commit_voca_practice";
+  const word = pathname === "/rest/v1/rpc/commit_voca_word";
+  if (practice || word || pathname === "/rest/v1/rpc/commit_voca_study") {
     if (!books.has(key)) return send({ code: "23503" }, 409);
     if ((existing?.revision ?? null) !== body.p_expected)
       return send({ code: "PT409" }, 409);
     const revision = randomUUID();
+    const profile = existing?.profile ?? {
+      settings: { goal: 20, speed: 1, startDay: null, theme: "system" },
+      sessions: {}, active: null, bookmarks: [],
+    };
+    if (word) {
+      const change = body.p_change;
+      if (!change || "p_profile" in body || "profile" in change)
+        return send({ code: "PT400" }, 400);
+      const { ids = [], events = [] } = existing ?? {};
+      const { sessions } = profile;
+      const { kind, mode, sessionId, studyDate, queue, wordId } = change;
+      if (kind === "start") {
+        sessions[mode] = {
+          id: sessionId, mode, studyDate, queue, ratedIds: [], cursor: 0, revealed: false,
+        };
+        profile.active = mode;
+      } else if (kind === "resume") {
+        if (sessions[mode]?.id !== sessionId) return send({ code: "PT409" }, 409);
+        profile.active = mode;
+      } else if (kind === "bookmark") {
+        profile.bookmarks = profile.bookmarks.filter((id) => id !== wordId);
+        if (change.marked) profile.bookmarks.push(wordId);
+      } else if (kind === "rating") {
+        const { event, cursor, discard } = change;
+        if (!Array.isArray(event) || event.length !== 4) return send({ code: "PT400" }, 400);
+        const [sid, number] = event;
+        const id = String(number).padStart(4, "0");
+        const session = Object.values(sessions).find((item) => item.id === sid);
+        if (events.some(([s, n]) => s === sid && n === number))
+          return send({ code: "PT409" }, 409);
+        if (session) {
+          if (!session.queue.includes(id) || cursor === null) return send({ code: "PT400" }, 400);
+          session.ratedIds.push(id);
+          session.cursor = cursor;
+          session.revealed = false;
+          for (const stale of discard) delete sessions[stale];
+        } else if (cursor !== null || discard.length) return send({ code: "PT400" }, 400);
+        events.push(event);
+        ids.push(String((learner.seq += 3)));
+      } else return send({ code: "PT400" }, 400);
+      records.set(key, { revision, ids, profile, events });
+      return send({ revision, cursor: ids.at(-1) ?? "0" });
+    }
+    if (practice) {
+      if ("p_profile" in body || typeof body.p_correct !== "boolean")
+        return send({ code: "PT400" }, 400);
+      const { settings } = profile;
+      const { p_subject: subject, p_number: n } = body;
+      const day = Math.ceil(n / 20), i = (n - 1) % 20;
+      const width = subject === "grammar" ? 5 : 2;
+      const id = i < width
+        ? (day - 1) * width + i + 1
+        : 150 * width + (day - 1) * (20 - width) + i - width + 1;
+      const queue = subject + "ReviewIds";
+      settings[queue] = (settings[queue] ?? []).filter((item) => item !== id);
+      if (!body.p_correct) settings[queue].push(id);
+      if (!body.p_review) {
+        settings.practiceAnswers ??= {};
+        settings.practiceNext ??= {};
+        const group = settings.practiceAnswers[day] ??= {};
+        group[subject] = Object.assign(Array(20).fill(null), group[subject]);
+        group[subject][i] = body.p_pick;
+        settings.practiceNext[subject] = n % 3000 + 1;
+      }
+      const { ids = [], events = [] } = existing ?? {};
+      records.set(key, { revision, ids, profile, events });
+      return send({ revision, cursor: ids.at(-1) ?? "0" });
+    }
     const ids = [
       ...(body.p_replace ? [] : (existing?.ids ?? [])),
       ...body.p_events.map(() => String((learner.seq += 3))),

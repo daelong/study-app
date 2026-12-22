@@ -1,10 +1,11 @@
 import { z } from "zod";
 import { wordNotes } from "./word-notes";
+import { daySize, questionCount } from "./practice";
 
 const value = z.string().trim().min(1);
 const ko = value.regex(/[가-힣]/);
 const en = value.regex(/[a-z]/i);
-const wordId = z
+export const wordId = z
   .string()
   .regex(/^\d{4}$/)
   .refine((s) => Number(s) > 0 && Number(s) <= 3000);
@@ -83,7 +84,7 @@ export const eventSchema = z.object({
 });
 export type ReviewEvent = z.infer<typeof eventSchema>;
 
-const uniqueIds = z
+export const uniqueIds = z
   .array(wordId)
   .max(3000)
   .refine((ids) => new Set(ids).size === ids.length);
@@ -106,20 +107,22 @@ export const goals = [10, 20, 30, 40, 60] as const;
 export const speeds = [0.8, 1, 1.2] as const;
 const practiceDay = z.string().regex(/^[1-9]\d{0,2}$/).refine((key) => Number(key) <= 150);
 const choice = z.int().min(0).max(3);
+const dayPicks = z.array(choice.nullable()).length(daySize);
+const reviewIds = z.array(z.int().min(1).max(questionCount)).max(questionCount)
+  .refine((ids) => new Set(ids).size === ids.length);
 const settings = z.object({
   theme: z.enum(["system", "light", "dark"]),
   goal: z.literal(goals),
   speed: z.literal(speeds),
   startDay: day.nullable(),
   wordNotes: wordNotes.optional(),
+  practiceNext: z.partialRecord(z.enum(["grammar", "reading"]), z.int().min(1).max(questionCount)).optional(),
   practiceAnswers: z.record(practiceDay, z.object({
-    grammar: z.array(choice).length(5).optional(),
-    reading: z.array(choice).length(2).optional(),
+    grammar: z.union([dayPicks, z.array(choice).length(5)]).optional(),
+    reading: z.union([dayPicks, z.array(choice).length(2)]).optional(),
   })).optional(),
-  grammarReviewIds: z.array(z.int().min(1).max(750)).max(750)
-    .refine((ids) => new Set(ids).size === ids.length).optional(),
-  readingReviewIds: z.array(z.int().min(1).max(300)).max(300)
-    .refine((ids) => new Set(ids).size === ids.length).optional(),
+  grammarReviewIds: reviewIds.optional(),
+  readingReviewIds: reviewIds.optional(),
 });
 export type Settings = z.infer<typeof settings>;
 export const profileSchema = z.object({

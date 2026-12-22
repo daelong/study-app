@@ -1,9 +1,6 @@
 .grammar .concept {
   line-height: 1.65;
 }
-.grammar .concept h2 {
-  font-size: 21px;
-}
 .grammar .concept p {
   margin-top: 8px;
 }
@@ -63,9 +60,6 @@
   margin-top: 3px;
   font-size: 13px;
   font-weight: 600;
-}
-.grammar .quiz-head h2 {
-  scroll-margin-top: 90px;
 }
 .grammar .question legend {
   line-height: 1.6;

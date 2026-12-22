@@ -7,7 +7,7 @@ import {
   type Change,
 } from "./db";
 import { projectHistory, tally, schedule } from "./engine";
-import { emptyProfile, type Dataset } from "./schema";
+import { emptyProfile, type Dataset, type Profile } from "./schema";
 import {
   cloudRecord,
   commitSchema,
@@ -253,6 +253,34 @@ export async function openLibrary() {
   return syncBooks(library, undefined, catalog);
 }
 
+function studyWrite(change: Exclude<LibraryChange, { kind: "activate" }>, previous: Profile) {
+  if (change.kind === "session") {
+    const { mode } = change;
+    const { id: sessionId, studyDate, queue } = change.profile.sessions[mode]!;
+    return previous.sessions[mode]?.id === sessionId
+      ? { kind: "resume", mode, sessionId }
+      : { kind: "start", mode, sessionId, studyDate, queue };
+  }
+  if (change.kind === "bookmark") {
+    const { kind, wordId, marked } = change;
+    return { kind, wordId, marked };
+  }
+  if (change.kind === "practice") {
+    // The full profile stays in the local cache. Send only the graded item.
+    const { kind, subject, number, pick, review } = change;
+    return { kind, subject, number, pick, review };
+  }
+  if (change.kind === "replace") return { ...change, events: change.events.map(packEvent) };
+  const { event, profile } = change;
+  if (!event) return change;
+  // Offline grades can belong to a session that is no longer active or was replaced.
+  const session = Object.values(profile.sessions).find((s) => s?.id === event.sessionId);
+  const discard = (["new", "hard"] as const).filter(
+    (mode) => previous.sessions[mode] && !profile.sessions[mode],
+  );
+  return { kind: "rating", event, cursor: session?.cursor ?? null, discard };
+}
+
 export async function saveLibrary(
   library: Library,
   change: LibraryChange,
@@ -269,20 +297,13 @@ export async function saveLibrary(
   }
   if (!user) return { ...library, state: await persist(state, change, "demo") };
   if (!book || change.kind === "activate") throw new SessionChanged();
-  const active = change.profile.active;
-  const historical =
-    change.kind === "edit" &&
-    change.event &&
-    (!active || change.profile.sessions[active]?.id !== change.event.sessionId);
+  const write = studyWrite(change, state.profile);
   const res = await fetch("/api/study", {
     method: "PUT",
     signal,
     headers: mutationHeaders,
     body: JSON.stringify({
-      ...(change.kind === "replace"
-        ? { ...change, events: change.events.map(packEvent) }
-        : change),
-      ...(historical ? { kind: "history" } : {}),
+      ...write,
       key: book,
       owner: user.id,
       revision: state.revision || null,
@@ -297,7 +318,7 @@ export async function saveLibrary(
   if (change.kind === "replace") {
     next.events = change.events;
     Object.assign(next, projectHistory(change.events));
-  } else if (change.event) {
+  } else if (change.kind === "edit" && change.event) {
     const e = change.event;
     next.events = [...state.events, e];
     next.daily = { ...state.daily };

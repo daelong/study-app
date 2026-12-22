@@ -1,6 +1,8 @@
 import { openDB, type DBSchema } from "idb";
+import type { Subject } from "./practice";
 import {
   emptyProfile,
+  type Mode,
   type ReviewEvent,
   type Dataset,
   type Profile,
@@ -85,6 +87,16 @@ export type Change =
       theme?: Profile["settings"]["theme"];
     }
   | { kind: "replace"; profile: Profile; events: ReviewEvent[] }
+  | { kind: "session"; profile: Profile; mode: Mode }
+  | { kind: "bookmark"; profile: Profile; wordId: string; marked: boolean }
+  | {
+      kind: "practice";
+      profile: Profile;
+      subject: Subject;
+      number: number;
+      pick: number;
+      review: boolean;
+    }
   | { kind: "edit"; profile: Profile; event?: ReviewEvent };
 export async function persist(
   state: Snapshot,
@@ -136,7 +148,7 @@ export async function persist(
           ({ progress, daily } = projectHistory(events));
           await log.delete(range(key));
           await Promise.all(events.map((e, i) => log.add(e, [key, i])));
-        } else if (change.event) {
+        } else if (change.kind === "edit" && change.event) {
           const e = change.event;
           await log.add(e, [key, events.length]);
           events = [...events, e];

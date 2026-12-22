@@ -45,10 +45,9 @@ const names = {
 };
 
 function Finished({ session }: { session: Session }) {
-  const { stats, start, events, dataset, waiting, retrying, account, profile, studyWords } =
+  const { stats, start, events, dataset, waiting, retrying, account, profile } =
     useApp();
   const lesson = useNextLesson();
-  const day = studyWords.find((w) => w.id === session.queue[session.cursor])?.day;
   const extra = session.mode === "new" && stats.fresh > profile.settings.goal;
   return (
     <section className="center panel finish pad">
@@ -89,14 +88,14 @@ function Finished({ session }: { session: Session }) {
           </b>
         </p>
       </div>
-      {day && (session.mode === "day" || session.mode === "new") &&
+      {(session.mode === "day" || session.mode === "new") &&
         hasReading(dataset.datasetId, account.library.book) && (
           <div className="w-full space-y-3 mb-3">
-            <Link href={`/grammar?day=${day}`} className="secondary" prefetch={false}>
-              {dayLabel(day)} 문법 풀기 <ChevronRight size={18} />
+            <Link href="/grammar" className="secondary" prefetch={false}>
+              문법 이어 풀기 <ChevronRight size={18} />
             </Link>
-            <Link href={`/reading?day=${day}`} className="secondary" prefetch={false}>
-              {dayLabel(day)} 독해 풀기 <ChevronRight size={18} />
+            <Link href="/reading" className="secondary" prefetch={false}>
+              독해 이어 풀기 <ChevronRight size={18} />
             </Link>
           </div>
         )}

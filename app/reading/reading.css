@@ -2,8 +2,50 @@
   gap: 6px;
   font-weight: 650;
 }
+.practice-progress {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.practice-progress span {
+  color: var(--sub);
+}
+.practice-progress .track {
+  height: 6px;
+  margin: 9px 0;
+}
+.practice-progress summary {
+  min-height: 40px;
+}
+.practice-progress summary strong {
+  font-size: 19px;
+}
+.practice-progress [open] svg {
+  transform: rotate(90deg);
+}
+.practice-progress input {
+  min-width: 0;
+  flex: 1;
+  border: 1px solid var(--border);
+  padding: 10px;
+  border-radius: 10px;
+  font-size: 16px;
+}
+.reading .concept summary,
+.reading .interpretation summary {
+  color: var(--accent);
+  font-weight: 650;
+  justify-content: start;
+}
+.reading summary:not(.row)::before {
+  content: "+";
+}
+.reading [open] > summary:not(.row)::before {
+  content: "−";
+}
+.reading .passage:not(:first-child) {
+  margin-top: 10px;
+}
 .reading .passage {
-  margin-top: 16px;
   font-size: 18px;
   line-height: 1.8;
   letter-spacing: 0;
@@ -17,17 +59,17 @@
   border-top: 1px solid var(--line);
   line-height: 1.7;
 }
-.reading h3,
 .reading .reason strong {
   color: var(--accent);
   font-weight: 700;
 }
-.reading h3 + p,
+.reading .interpretation p,
 .reading .reason p {
   margin-top: 6px;
+  white-space: pre-line;
 }
-.reading p + h3 {
-  margin-top: 18px;
+.reading .reason {
+  scroll-margin-bottom: 120px;
 }
 .reading dl div {
   display: flex;
@@ -68,11 +110,11 @@
   outline: 3px solid #53bfa9;
   outline-offset: 2px;
 }
-.reading input {
+.reading label input {
   position: absolute;
   opacity: 0;
 }
-.reading input + span {
+.reading label input + span {
   flex: none;
   width: 23px;
   font-size: 14px;

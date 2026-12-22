@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { eventSchema, profileSchema, type ReviewEvent } from "./schema";
+import { eventSchema, modes, profileSchema, uniqueIds, wordId, type ReviewEvent } from "./schema";
 import { readBackup, studyDate } from "./engine";
+import { questionCount } from "./practice";
 
 export const keySchema = z.string().regex(/^[0-9a-f]{64}$/);
 // SQL identity is bigint. Keep it lossless even after Number.MAX_SAFE_INTEGER.
@@ -76,14 +77,39 @@ export const cloudRecord = z
       return false;
     }
   });
-const base = {
+const version = {
   key: keySchema,
   owner: z.uuid(),
   revision: z.uuid().nullable(),
-  profile: recordProfile,
 };
+const base = { ...version, profile: recordProfile };
+const sessionRef = { ...version, mode: z.enum(modes), sessionId: z.string().regex(sessionId) };
 export const writeSchema = z
   .discriminatedUnion("kind", [
+    z.strictObject({
+      ...sessionRef,
+      kind: z.literal("start"),
+      studyDate: z.iso.date(),
+      queue: uniqueIds.nonempty(),
+    }),
+    z.strictObject({ ...sessionRef, kind: z.literal("resume") }),
+    z.strictObject({ ...version, kind: z.literal("bookmark"), wordId, marked: z.boolean() }),
+    z.strictObject({
+      ...version,
+      kind: z.literal("rating"),
+      event: recordEvent,
+      cursor: z.int().min(0).max(2999).nullable(),
+      discard: z.array(z.enum(["new", "hard"])).max(2)
+        .refine((items) => new Set(items).size === items.length),
+    }).refine((write) => write.cursor !== null || !write.discard.length),
+    z.strictObject({
+      ...version,
+      kind: z.literal("practice"),
+      subject: z.enum(["grammar", "reading"]),
+      number: z.int().min(1).max(questionCount),
+      pick: z.int().min(0).max(3),
+      review: z.boolean(),
+    }),
     z.strictObject({
       ...base,
       kind: z.literal("edit"),
@@ -98,6 +124,7 @@ export const writeSchema = z
     }),
   ])
   .refine((write) => {
+    if (!("profile" in write)) return true;
     if (write.kind === "replace") return cloudRecord.safeParse(write).success;
     const e = write.event;
     if (!e) return true;

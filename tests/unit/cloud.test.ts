@@ -1,6 +1,7 @@
 import { initial } from "../../lib/db";
 import { projectRatings } from "../../lib/ratings";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import { emptyLibrary, saveLibrary } from "../../lib/cloud";
 import {
   writeSchema,
   cloudRecord,
@@ -62,10 +63,72 @@ test("allow only review state, never a word list, in a cloud write", () => {
     ...edit,
     profile: { ...profile, words: ["private"] },
   });
-  expect(parsed.profile).not.toHaveProperty("words");
+  expect(parsed).toHaveProperty("profile");
+  expect(parsed).not.toHaveProperty("profile.words");
   expect(
     writeSchema.safeParse({ ...edit, key: "raw dataset title" }).success,
   ).toBe(false);
+});
+
+test("practice sends only the graded item even with a full review queue", async () => {
+  const revision = "e740a27f-3c20-42a0-a035-12c0c8f8e507";
+  const library = {
+    ...emptyLibrary, book: edit.key, user: { id: edit.owner, email: "student@example.com" },
+    state: { ...initial, profile, revision }, cursor: "20",
+  };
+  const next = emptyProfile();
+  next.settings.readingReviewIds = Array.from({ length: 3000 }, (_, i) => i + 1);
+  const request = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    Response.json({ revision: edit.owner, cursor: "20" }),
+  );
+  try {
+    const item = { kind: "practice", subject: "reading", number: 3000, pick: 3, review: true } as const;
+    const result = await saveLibrary(library, { ...item, profile: next });
+    expect(request).toHaveBeenCalledTimes(1);
+    const [url, init] = request.mock.calls[0];
+    expect(url).toBe("/api/study");
+    const body = JSON.parse(String(init?.body));
+    expect(body).toEqual({ ...item, key: edit.key, owner: edit.owner, revision });
+    expect(writeSchema.parse(body)).toEqual(body);
+    expect(result.state.profile).toEqual(next);
+    expect(result.state.events).toBe(library.state.events);
+    expect(result.cursor).toBe("20");
+    expect(result.state.revision).toBe(edit.owner);
+  } finally {
+    request.mockRestore();
+  }
+});
+
+test("a word rating carries only its event, cursor and invalidated sessions, even after a rebase", async () => {
+  const hard = openSession(open, "hard", ["0002"], day, "b".repeat(32));
+  const current = openSession(hard, "day", ["0001", "0002"], day, "c".repeat(32));
+  const { event } = rate(current.sessions.day!, "hard", Date.parse(first.event.reviewedAt))!;
+  const switched = { ...current, active: "new" as const };
+  const library = {
+    ...emptyLibrary, book: edit.key, user: { id: edit.owner, email: "student@example.com" },
+  };
+  const request = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+    Response.json({ revision: edit.owner, cursor: "1" }),
+  );
+  try {
+    for (const [before, cursor, discard] of [
+      [current, 1, ["new", "hard"]],
+      [switched, 1, []],
+      [open, null, []],
+    ] as const) {
+      const state = { ...initial, revision: edit.owner, profile: before };
+      const next = projectRatings(state, [event]);
+      const saved = await saveLibrary({ ...library, state }, { kind: "edit", profile: next.profile, event });
+      const body = JSON.parse(String(request.mock.calls.at(-1)?.[1]?.body));
+      expect(body).toEqual({
+        kind: "rating", event, cursor, discard, key: edit.key, owner: edit.owner, revision: state.revision,
+      });
+      expect(writeSchema.parse(body)).toEqual(body);
+      expect(saved.state).toEqual(next);
+    }
+  } finally {
+    request.mockRestore();
+  }
 });
 
 test("cloud ratings require the active session, card identifier and Seoul date", () => {

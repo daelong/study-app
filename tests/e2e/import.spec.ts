@@ -69,48 +69,40 @@ test("each passage uses at least three headwords from the reordered DAY", () => 
   expect(missing.map((item) => item.day)).toEqual([]);
 });
 
-test("grammar opens the matching DAY of reading practice", async ({ page }) => {
-  await start(page);
-  await nav(page, "문법");
-  const day = page.getByLabel("문법 DAY");
-  await expect(day.locator("option")).toHaveCount(150);
-  await day.selectOption("150");
-  await expect(page.locator(".syntax")).toContainText("Planners");
-  await expect(button(page, "다음 DAY")).toBeDisabled();
-  await noOverflow(page);
-  await nav(page, "DAY 150 독해 풀기");
-  await expect(page.getByLabel("독해 DAY")).toHaveValue("150");
-  await expect(page.locator(".passage")).toContainText("take a bus");
-});
-
-test("switching reading days keeps each set of answers separate", async ({ page }) => {
-  await start(page);
-  await nav(page, "독해");
-  const days = page.getByLabel("독해 DAY");
-  await expect(days.locator("option")).toHaveCount(150);
-  await expect(button(page, "이전 DAY")).toBeDisabled();
-  await page.locator("fieldset label").first().tap();
-  await days.selectOption("150");
-  await expect(page.locator(".passage")).toContainText("take a bus");
-  await expect(button(page, "다음 DAY")).toBeDisabled();
-  await expect(page.locator("input:checked")).toHaveCount(0);
-  await page.locator("fieldset").first().locator("label").first().tap();
-  await page.locator("fieldset").last().locator("label").first().tap();
-  await button(page, "채점하고 해설 보기").click();
-  await expect(page.locator(".interpretation")).toContainText("버스를 타다");
-  await expect(page.locator(".interpretation")).toContainText("책임을 지다");
-  await button(page, "이전 DAY").click();
-  await expect(days).toHaveValue("149");
-  await days.selectOption("1");
-  await expect(page.locator("input:checked")).toHaveCount(1);
-  await button(page, "오답 노트 2").click();
-  await expect(page.locator(".passage")).toContainText("take a bus");
-  await expect(page.locator("fieldset")).toHaveCount(2);
-  await button(page, "독해로").click();
-  await expect(days).toHaveValue("1");
-  await expect(page.locator("input:checked")).toHaveCount(1);
-  await noOverflow(page);
-});
+for (const subject of ["문법", "독해"]) {
+  test(`${subject} continues across 20 and 21 and restores the final answer`, async ({ page }) => {
+    await start(page);
+    await nav(page, subject);
+    const number = page.locator(".practice-progress summary strong");
+    await expect(page.getByText("0 / 3,000문제 완료", { exact: true })).toBeVisible();
+    await expect(page.locator(".reading select")).toHaveCount(0);
+    for (const target of [20, 3000]) {
+      await number.click();
+      await page.getByLabel("문제 번호").fill(String(target));
+      await button(page, "이동").click();
+      await expect(number).toHaveText("문제 " + target.toLocaleString("ko-KR"));
+      await page.locator("fieldset label").first().tap();
+      await button(page, "채점하고 해설 보기").click();
+      await expect(page.locator(".reason")).toBeVisible();
+      await page.reload();
+      await expect(page.locator("fieldset input").first()).toBeChecked();
+      await noOverflow(page);
+      if (target === 20) {
+        await button(page, "다음 문제").click();
+        await expect(number).toHaveText("문제 21");
+        await nav(page, subject === "문법" ? "독해" : "문법");
+        await expect(page.getByRole("heading", { name: subject === "문법" ? "독해 연습" : "문법 연습" })).toBeVisible();
+        await expect(number).toHaveText("문제 1");
+        await nav(page, subject);
+        await expect(page.getByRole("heading", { name: subject + " 연습" })).toBeVisible();
+        await expect(number).toHaveText("문제 21");
+      }
+    }
+    await button(page, "남은 문제 이어 풀기").click();
+    await expect(number).toHaveText("문제 1");
+    await expect(page.getByText("2 / 3,000문제 완료", { exact: true })).toBeVisible();
+  });
+}
 
 test("admin course import, real cards, reimport, invalid import, backup and recovery", async ({
   page,

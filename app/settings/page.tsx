@@ -125,7 +125,7 @@ export default function Preferences() {
         kind: "replace",
         profile: {
           ...emptyProfile(),
-          settings: { ...settings, practiceAnswers: {}, grammarReviewIds: [], readingReviewIds: [] },
+          settings: { ...settings, practiceAnswers: {}, practiceNext: {}, grammarReviewIds: [], readingReviewIds: [] },
         },
         events: [],
       })

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { identity, json, validOrigin } from "@/lib/server/supabase";
+import { positionOf, type Subject } from "@/lib/practice";
 import {
   cursorSchema,
   keySchema,
@@ -41,6 +42,14 @@ export async function GET(req: Request) {
   }
 }
 
+async function answerFor(subject: Subject, number: number) {
+  const { day, index } = positionOf(number);
+  const questions = subject === "grammar"
+    ? (await import("@/app/grammar/bank")).grammarQuestions
+    : (await import("@/app/reading/bank")).readingQuestions;
+  return questions(day, false)[index].answer;
+}
+
 export async function PUT(req: Request) {
   if (!validOrigin(req)) return json({ error: "origin" }, 403);
   try {
@@ -52,21 +61,37 @@ export async function PUT(req: Request) {
       return json({ error: "too_large" }, 413);
     const result = writeSchema.safeParse(await req.json().catch(() => null));
     if (!result.success) return json({ error: "invalid_record" }, 400);
-    const write = result.data;
+    const { owner, key, revision, ...write } = result.data;
     // The supplied account ID is a stale-tab guard. SQL obtains the owner only via auth.uid().
-    if (write.owner !== user.id) return json({ error: "account_changed" }, 401);
-    const { data, error } = await db.rpc("commit_voca_study", {
-      p_key: write.key,
-      p_expected: write.revision,
-      p_profile: write.profile,
-      p_events:
-        write.kind === "replace"
+    if (owner !== user.id) return json({ error: "account_changed" }, 401);
+    const version = { p_key: key, p_expected: revision };
+    let commit;
+    if (write.kind === "practice") {
+      commit = db.rpc("commit_voca_practice", {
+        ...version,
+        p_subject: write.subject,
+        p_number: write.number,
+        p_pick: write.pick,
+        p_correct: write.pick === await answerFor(write.subject, write.number),
+        p_review: write.review,
+      });
+    } else if ("profile" in write) {
+      commit = db.rpc("commit_voca_study", {
+        ...version,
+        p_profile: write.profile,
+        p_events: write.kind === "replace"
           ? write.events.map(packEvent)
-          : write.event
-            ? [packEvent(write.event)]
-            : [],
-      p_replace: write.kind === "replace",
-    });
+          : write.event ? [packEvent(write.event)] : [],
+        p_replace: write.kind === "replace",
+      });
+    } else {
+      commit = db.rpc("commit_voca_word", {
+        ...version,
+        p_change: write.kind === "rating" ? { ...write, event: packEvent(write.event) } : write,
+      });
+    }
+    const { data, error } = await commit;
+    if (error?.code === "PT400") return json({ error: "invalid_record" }, 400);
     if (error?.code === "PT409" || error?.code === "23505")
       return json({ error: "conflict" }, 409);
     if (error || !data) return json({ error: "write" }, 502);

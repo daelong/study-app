@@ -59,7 +59,7 @@ test("reading mistakes survive profile sync independently of grammar and respect
   expect(() => readBackup(backup)).toThrow();
   profile.settings.readingReviewIds = [2];
   expect(readBackup(backup).profile.settings).toEqual(profile.settings);
-  for (const ids of [[0], [2, 2], [301], [1.5]]) {
+  for (const ids of [[0], [2, 2], [3001], [1.5]]) {
     profile.settings.readingReviewIds = ids;
     expect(cloudRecord.safeParse(record).success).toBe(false);
   }

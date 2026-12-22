@@ -58,7 +58,7 @@ test("grammar review IDs round-trip with the profile and respect edition limits"
   expect(() => readBackup(backup)).toThrow();
   profile.settings.grammarReviewIds = [1, 5];
   expect(readBackup(backup).profile.settings.grammarReviewIds).toEqual([1, 5]);
-  for (const ids of [[0], [1, 1], [751], [1.5]]) {
+  for (const ids of [[0], [1, 1], [3001], [1.5]]) {
     profile.settings.grammarReviewIds = ids;
     expect(cloudRecord.safeParse(record).success).toBe(false);
   }
