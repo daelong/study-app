@@ -104,12 +104,18 @@ const session = z
 export type Session = z.infer<typeof session>;
 export const goals = [10, 20, 30, 40, 60] as const;
 export const speeds = [0.8, 1, 1.2] as const;
+const practiceDay = z.string().regex(/^[1-9]\d{0,2}$/).refine((key) => Number(key) <= 150);
+const choice = z.int().min(0).max(3);
 const settings = z.object({
   theme: z.enum(["system", "light", "dark"]),
   goal: z.literal(goals),
   speed: z.literal(speeds),
   startDay: day.nullable(),
   wordNotes: wordNotes.optional(),
+  practiceAnswers: z.record(practiceDay, z.object({
+    grammar: z.array(choice).length(5).optional(),
+    reading: z.array(choice).length(2).optional(),
+  })).optional(),
   grammarReviewIds: z.array(z.int().min(1).max(750)).max(750)
     .refine((ids) => new Set(ids).size === ids.length).optional(),
   readingReviewIds: z.array(z.int().min(1).max(300)).max(300)

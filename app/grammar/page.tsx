@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { ChevronLeft, ChevronRight, NotebookPen, RotateCcw } from "lucide-react";
 import { useApp } from "@/components/context";
-import { Choices, usePracticeDay, useReviewNotes } from "@/components/practice";
+import { Choices, usePractice, usePracticeDay } from "@/components/practice";
 import { dayLabel } from "@/lib/engine";
 import type { GrammarQuestion } from "@/lib/practice";
 import { hasReading } from "@/lib/reading";
@@ -15,12 +15,10 @@ import "./grammar.css";
 
 export default function Grammar() {
   const { dataset, account, busy } = useApp();
-  const { pending, saveReview } = useReviewNotes("grammarReviewIds");
   const course = dataset.datasetId === "sample" ? [sample] : lessons;
   const [day, setDay] = usePracticeDay(course.length);
-  const [review, setReview] = useState<GrammarQuestion[] | null>(null);
-  const [picks, setPicks] = useState<number[]>([]);
-  const [graded, setGraded] = useState(false);
+  const { pending, review, openReview, picks, graded, completed, pick, retry, submit } =
+    usePractice("grammar", day);
   const heading = useRef<HTMLHeadingElement>(null);
   const result = useRef<HTMLHeadingElement>(null);
   if (!hasReading(dataset.datasetId, account.library.book))
@@ -28,23 +26,22 @@ export default function Grammar() {
 
   const lesson = course[day - 1];
   const [before, focus, after] = lesson.example.split(/\[([^\]]+)\]/);
-  const questions = review ?? lesson.questions;
+  const questions: GrammarQuestion[] = review
+    ? review.ids.map((id) => course[Math.floor((id - 1) / 5)].questions[(id - 1) % 5])
+    : lesson.questions;
   const answered = questions.filter((_, i) => picks[i] !== undefined).length;
   const score = questions.filter((q, i) => picks[i] === q.answer).length;
 
-  function reset(nextDay: number, mistakes = false) {
-    if (nextDay !== day) setDay(nextDay);
-    setReview(mistakes
-      ? pending.slice(0, 5).map((id) => course[Math.floor((id - 1) / 5)].questions[(id - 1) % 5])
-      : null);
-    setPicks([]);
-    setGraded(false);
+  function top() {
     heading.current?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }
+  function go(nextDay: number) {
+    setDay(nextDay);
+    top();
+  }
   async function grade() {
-    if (!(await saveReview(questions, picks))) return;
-    setGraded(true);
+    if (!(await submit(questions))) return;
     result.current?.focus({ preventScroll: true });
     result.current?.scrollIntoView({ block: "start" });
   }
@@ -53,13 +50,16 @@ export default function Grammar() {
     <main className="page reading grammar space-y-4">
       <div className="row heading">
         <h1 ref={heading} tabIndex={-1}>{review ? "오답 노트" : "문법 연습"}</h1>
-        <button className="textbtn accent" disabled={busy} onClick={() => reset(day, !review)}>
+        <button className="textbtn accent" disabled={busy} onClick={() => {
+          openReview(!review);
+          top();
+        }}>
           <NotebookPen size={18} />{review ? "문법으로" : `오답 노트 ${pending.length}`}
         </button>
       </div>
       {review ? (
         <p className="muted">
-          {review.length
+          {questions.length
             ? `남은 오답 ${pending.length}개 · 다시 맞힌 문제는 목록에서 빠져요.`
             : "복습할 오답이 없어요. 문법 문제를 틀리면 이곳에 자동으로 저장돼요."}
         </p>
@@ -67,9 +67,11 @@ export default function Grammar() {
         <>
           {course.length > 1 && (
             <select className="w-full" aria-label="문법 DAY" value={day} disabled={busy}
-              onChange={(e) => reset(Number(e.target.value))}>
+              onChange={(e) => go(Number(e.target.value))}>
               {course.map((item) => (
-                <option key={item.day} value={item.day}>{dayLabel(item.day)} · {item.title}</option>
+                <option key={item.day} value={item.day}>
+                  {dayLabel(item.day)} · {item.title}{completed(item.day) ? " ✓" : ""}
+                </option>
               ))}
             </select>
           )}
@@ -107,11 +109,7 @@ export default function Grammar() {
               </p>
               <fieldset disabled={busy}>
                 <legend lang="en">{graded ? q.prompt.replace("_____", q.choices[q.answer]) : q.prompt}</legend>
-                <Choices question={q} index={i} graded={graded} pick={picks[i]} onPick={(j) => {
-                  const answers = picks.slice();
-                  answers[i] = j;
-                  setPicks(answers);
-                }} />
+                <Choices question={q} index={i} graded={graded} pick={picks[i]} onPick={(j) => pick(i, j)} />
               </fieldset>
               {graded && (
                 <div className="reason">
@@ -123,7 +121,10 @@ export default function Grammar() {
             </section>
           ))}
           {graded ? (
-            <button className="secondary" disabled={busy} onClick={() => reset(day, !!review && !!pending.length)}>
+            <button className="secondary" disabled={busy} onClick={() => {
+              retry();
+              top();
+            }}>
               <RotateCcw size={18} />
               {review ? (pending.length ? "남은 오답 풀기" : "문법으로 돌아가기") : "다시 풀기"}
             </button>
@@ -141,8 +142,8 @@ export default function Grammar() {
       )}
       {!review && course.length > 1 && (
         <div className="row prevnext">
-          <button disabled={busy || day === 1} onClick={() => reset(day - 1)}><ChevronLeft />이전 DAY</button>
-          <button disabled={busy || day === course.length} onClick={() => reset(day + 1)}>다음 DAY<ChevronRight /></button>
+          <button disabled={busy || day === 1} onClick={() => go(day - 1)}><ChevronLeft />이전 DAY</button>
+          <button disabled={busy || day === course.length} onClick={() => go(day + 1)}>다음 DAY<ChevronRight /></button>
         </div>
       )}
     </main>

@@ -50,6 +50,9 @@ test("grammar saves missed questions and removes them after a correct retry", as
   await expect(page.locator(".reason").first()).toContainText("스케치북");
   await width(page);
   await page.reload();
+  await expect(page.getByText("5문제 중 4개 정답")).toBeVisible();
+  await expect(page.locator("label.miss input")).toBeChecked();
+  await expect(page.locator(".reason")).toHaveCount(5);
   await button(page, "오답 노트 1").click();
   await expect(page.locator("fieldset")).toHaveCount(1);
   await page.locator("fieldset label").nth(1).tap();
@@ -57,6 +60,8 @@ test("grammar saves missed questions and removes them after a correct retry", as
   await expect(page.getByText("1문제 중 1개 정답")).toBeVisible();
   await page.reload();
   await expect(button(page, "오답 노트 0")).toBeVisible();
+  await expect(page.getByText("5문제 중 4개 정답")).toBeVisible();
+  await expect(page.locator("fieldset input").first()).toBeChecked();
 });
 
 test("reading practice grades both questions and shows translations until retry", async ({ page }) => {
@@ -76,6 +81,11 @@ test("reading practice grades both questions and shows translations until retry"
   await expect(page.locator(".reason")).toHaveCount(2);
   await expect(page.locator("label.miss")).toHaveCount(1);
   await width(page);
+  await page.reload();
+  await expect(page.getByText("2문제 중 1개 정답")).toBeVisible();
+  await expect(page.locator(".interpretation")).toContainText("지난봄");
+  await expect(page.locator("label.miss input")).toBeChecked();
+  await expect(page.locator(".reason")).toHaveCount(2);
   await button(page, "다시 풀기").click();
   await expect(page.locator("input:checked")).toHaveCount(0);
   await expect(page.locator(".reason")).toHaveCount(0);
@@ -103,6 +113,41 @@ test("reading practice grades both questions and shows translations until retry"
   await button(page, "오답 노트 0").click();
   await expect(page.getByText(/복습할 오답이 없어요/)).toBeVisible();
   await expect(page.locator("fieldset")).toHaveCount(0);
+});
+
+test("perfect scores survive subject changes until regraded or reset", async ({ page }) => {
+  await page.goto("/");
+  await button(page, "샘플 단어 10개로 체험하기").click();
+  const nav = (name: string) => page.getByRole("link", { name, exact: true }).click();
+  async function grade(picks: number[], score: string) {
+    for (const [i, pick] of picks.entries())
+      await page.locator("fieldset").nth(i).locator("label").nth(pick).tap();
+    await button(page, "채점하고 해설 보기").click();
+    await expect(page.getByText(score)).toBeVisible();
+  }
+  await nav("독해");
+  await grade([1, 2], "2문제 중 2개 정답");
+  await nav("문법");
+  await grade([1, 0, 2, 3, 1], "5문제 중 5개 정답");
+  await page.reload();
+  await expect(page.getByText("5문제 중 5개 정답")).toBeVisible();
+  await nav("독해");
+  await expect(page.getByText("2문제 중 2개 정답")).toBeVisible();
+  await button(page, "다시 풀기").click();
+  await grade([1, 0], "2문제 중 1개 정답");
+  await page.reload();
+  await expect(page.getByText("2문제 중 1개 정답")).toBeVisible();
+  await nav("설정");
+  page.once("dialog", (d) => d.accept());
+  await button(page, "진도 초기화").click();
+  await expect(page.getByRole("status")).toContainText("진도를 초기화");
+  await page.reload();
+  for (const subject of ["문법", "독해"]) {
+    await nav(subject);
+    await expect(button(page, "채점하고 해설 보기")).toBeDisabled();
+    await expect(page.locator("input:checked")).toHaveCount(0);
+    await expect(button(page, "오답 노트 0")).toBeVisible();
+  }
 });
 
 test("ten sample cards: show translations, swipe, navigate, resume and practise hard words", async ({

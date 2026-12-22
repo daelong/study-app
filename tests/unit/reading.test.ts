@@ -64,3 +64,25 @@ test("reading mistakes survive profile sync independently of grammar and respect
     expect(cloudRecord.safeParse(record).success).toBe(false);
   }
 });
+
+test("graded answers round-trip by DAY and subject within the edition's limits", () => {
+  const profile = emptyProfile();
+  const record = { profile, events: [] };
+  const both = { grammar: [1, 0, 2, 3, 1], reading: [1, 2] };
+  profile.settings.practiceAnswers = { 1: both, 150: { reading: [0, 3] } };
+  expect(cloudRecord.parse(record)).toEqual(record);
+  const backup = {
+    ...record, schemaVersion: 1, datasetId: "sample",
+    sourceSha256: "0".repeat(64), exportedAt: new Date(0).toISOString(),
+  };
+  expect(() => readBackup(backup)).toThrow();
+  profile.settings.practiceAnswers = { 1: both };
+  expect(readBackup(backup).profile).toEqual(profile);
+  for (const answers of [
+    { 0: both }, { 151: both }, { 1: { grammar: [0, 1] } },
+    { 1: { reading: [0] } }, { 1: { reading: [0, 4] } },
+  ]) {
+    const settings = { ...profile.settings, practiceAnswers: answers };
+    expect(cloudRecord.safeParse({ profile: { ...profile, settings }, events: [] }).success).toBe(false);
+  }
+});

@@ -1,10 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, NotebookPen, RotateCcw } from "lucide-react";
 import { useApp } from "@/components/context";
-import { Choices, usePracticeDay, useReviewNotes } from "@/components/practice";
+import { Choices, usePractice, usePracticeDay } from "@/components/practice";
 import { dayLabel } from "@/lib/engine";
 import { studyExamples } from "@/lib/expressions";
 import { hasReading, inPassage, passageWords } from "@/lib/reading";
@@ -12,15 +12,12 @@ import lessons from "./passages.json";
 import sample from "./sample.json";
 import "./reading.css";
 
-type Attempt = { picks: number[]; graded: boolean };
-
 export default function Reading() {
   const { studyWords, dataset, account, busy } = useApp();
-  const { pending, saveReview } = useReviewNotes("readingReviewIds");
   const course = dataset.datasetId === "sample" ? [sample] : lessons;
   const [selectedDay, setDay] = usePracticeDay(course.length);
-  const [attempts, setAttempts] = useState<Record<number, Attempt>>({});
-  const [review, setReview] = useState<(Attempt & { ids: number[] }) | null>(null);
+  const { pending, review, openReview, picks, graded, completed, pick, retry, submit } =
+    usePractice("reading", selectedDay);
   const heading = useRef<HTMLHeadingElement>(null);
   if (!hasReading(dataset.datasetId, account.library.book))
     return <main className="page">이 판본에는 연결된 독해 문제가 없습니다.</main>;
@@ -31,7 +28,6 @@ export default function Reading() {
   const questions = all
     .map((q, i) => ({ ...q, id: (day - 1) * 2 + i + 1, number: i + 1 }))
     .filter((q) => !review || review.ids.includes(q.id));
-  const { picks, graded } = review ?? attempts[day] ?? { picks: [], graded: false };
   const count = questions.filter((_, i) => picks[i] !== undefined).length;
   const score = questions.filter((q, i) => q.answer === picks[i]).length;
   const vocabulary = graded
@@ -44,10 +40,6 @@ export default function Reading() {
           : [{ phrase: w.word, meaning: w.meaningsKo.join(" · ") }];
       })
     : [];
-  const update = (attempt: Attempt) => {
-    if (review) setReview({ ...review, ...attempt });
-    else setAttempts((prev) => ({ ...prev, [day]: attempt }));
-  };
   const top = () => {
     heading.current?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
@@ -56,19 +48,17 @@ export default function Reading() {
     setDay(to);
     top();
   };
-  function openReview(open: boolean) {
-    setReview(open ? { ids: pending, picks: [], graded: false } : null);
-    top();
-  }
   async function grade() {
-    if (!(await saveReview(questions, picks))) return;
-    update({ picks, graded: true });
+    if (!(await submit(questions))) return;
     top();
   }
   const header = (
     <div className="row heading">
       <h1 ref={heading} tabIndex={-1}>{review ? "오답 노트" : "독해 연습"}</h1>
-      <button className="textbtn accent" disabled={busy} onClick={() => openReview(!review)}>
+      <button className="textbtn accent" disabled={busy} onClick={() => {
+        openReview(!review);
+        top();
+      }}>
         <NotebookPen size={18} />{review ? "독해로" : `오답 노트 ${pending.length}`}
       </button>
     </div>
@@ -90,7 +80,7 @@ export default function Reading() {
           onChange={(e) => go(Number(e.target.value))}>
           {course.map((item) => (
             <option key={item.day} value={item.day}>
-              {dayLabel(item.day)}{attempts[item.day]?.graded ? " ✓" : ""}
+              {dayLabel(item.day)}{completed(item.day) ? " ✓" : ""}
             </option>
           ))}
         </select>
@@ -126,11 +116,7 @@ export default function Reading() {
           <p className="accent text-sm font-semibold">문제 {q.number} · {q.type}</p>
           <fieldset disabled={busy}>
             <legend>{q.prompt}</legend>
-            <Choices question={q} index={i} pick={picks[i]} graded={graded} onPick={(j) => {
-              const answers = picks.slice();
-              answers[i] = j;
-              update({ picks: answers, graded: false });
-            }} />
+            <Choices question={q} index={i} pick={picks[i]} graded={graded} onPick={(j) => pick(i, j)} />
           </fieldset>
           {graded && (
             <div className="reason">
@@ -142,11 +128,8 @@ export default function Reading() {
       ))}
       {graded ? (
         <button className="secondary" disabled={busy} onClick={() => {
-          if (review) openReview(pending.length > 0);
-          else {
-            update({ picks: [], graded: false });
-            top();
-          }
+          retry();
+          top();
         }}>
           <RotateCcw size={18} />
           {review ? (pending.length ? "남은 오답 풀기" : "독해로 돌아가기") : "다시 풀기"}

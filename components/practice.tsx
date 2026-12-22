@@ -4,16 +4,49 @@ import { updateReviewIds } from "@/lib/practice";
 import { useApp } from "./context";
 import { useNextLesson } from "./shared";
 
-export function useReviewNotes(key: "grammarReviewIds" | "readingReviewIds") {
+export function usePractice(subject: "grammar" | "reading", day: number) {
   const { profile, edit } = useApp();
+  const key = subject === "grammar" ? "grammarReviewIds" : "readingReviewIds";
   const pending = profile.settings[key] ?? [];
-  async function saveReview(questions: { id: number; answer: number }[], picks: number[]) {
-    const ids = updateReviewIds(pending, questions, picks);
-    if (ids.length === pending.length && ids.every((id, i) => id === pending[i]))
-      return true;
-    return edit({ ...profile, settings: { ...profile.settings, [key]: ids } });
+  const answers = profile.settings.practiceAnswers ?? {};
+  const [drafts, setDrafts] = useState<Record<number, number[]>>({});
+  const [review, setReview] = useState<{ ids: number[]; picks: number[]; graded: boolean } | null>(null);
+  const completed = (d: number) => !!answers[d]?.[subject];
+  const picks = review?.picks ?? drafts[day] ?? answers[day]?.[subject] ?? [];
+  const graded = review ? review.graded : !drafts[day] && completed(day);
+
+  function openReview(open: boolean) {
+    const ids = subject === "grammar" ? pending.slice(0, 5) : pending;
+    setReview(open ? { ids, picks: [], graded: false } : null);
   }
-  return { pending, saveReview };
+  function pick(index: number, choice: number) {
+    const next = picks.slice();
+    next[index] = choice;
+    if (review) setReview({ ...review, picks: next });
+    else setDrafts({ ...drafts, [day]: next });
+  }
+  function retry() {
+    if (review) openReview(pending.length > 0);
+    else setDrafts({ ...drafts, [day]: [] });
+  }
+  async function submit(questions: { id: number; answer: number }[]) {
+    const ids = updateReviewIds(pending, questions, picks);
+    const settings = { ...profile.settings, [key]: ids };
+    // Only grading a full DAY replaces its last result, even on a perfect score.
+    if (!review) {
+      settings.practiceAnswers = { ...answers, [day]: { ...answers[day], [subject]: picks } };
+    }
+    const changed = ids.length !== pending.length || ids.some((id, i) => id !== pending[i]);
+    if ((!review || changed) && !(await edit({ ...profile, settings }))) return false;
+    if (review) setReview({ ...review, graded: true });
+    else {
+      const next = { ...drafts };
+      delete next[day];
+      setDrafts(next);
+    }
+    return true;
+  }
+  return { pending, review, openReview, picks, graded, completed, pick, retry, submit };
 }
 
 export function usePracticeDay(total: number) {
