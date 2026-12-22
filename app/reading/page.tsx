@@ -11,7 +11,7 @@ export default function Reading() {
   const { studyWords, account } = useApp();
   return (
     <Practice subject="reading" questions={readingQuestions}>
-      {({ group, passage, passageKo, part, parts }, graded) => {
+      {({ group, passage, passageKo, parts }, graded) => {
         const vocabulary = graded
           ? passageWords(studyWords, group, passage).flatMap((w) => {
               const matches = studyExamples(w, account.library.book).filter(
@@ -24,7 +24,11 @@ export default function Reading() {
           : [];
         return (
           <section className="panel pad" key={passage}>
-            {parts > 1 && <p className="accent text-sm font-semibold">공통 지문 · {part} / {parts}</p>}
+            {parts > 1 && (
+              <p className="accent text-sm font-semibold">
+                공통 지문{!graded && " · 두 문제의 답을 모두 고른 뒤 채점하세요."}
+              </p>
+            )}
             <p className="passage" lang="en">{passage}</p>
             {graded && (
               <details className="interpretation">

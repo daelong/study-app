@@ -19,7 +19,6 @@ import {
   datasetSchema,
   type Dataset,
   type Mode,
-  type Profile,
 } from "@/lib/schema";
 import { Conflict, uid } from "@/lib/db";
 import { sameBook } from "@/lib/books";
@@ -188,12 +187,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
       if (lock.current) return false;
       lock.current = true;
       try {
-        if (book && change.kind === "edit" && change.event && sync.canQueue) {
+        if (book && change.kind === "edit" && sync.canQueue) {
           await sync.enqueue(change.event);
           return true;
         }
         // Guest sample ratings are also committed locally without a spinner.
-        if (book || change.kind !== "edit" || !change.event) setBusy(true);
+        if (book || change.kind !== "edit") setBusy(true);
         const current = await sync.flush();
         // Background conflict reconciliation can change the profile while waiting.
         if (current.state.profile !== library.state.profile) {
@@ -330,7 +329,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
     if (dataset && path !== "/study") router.prefetch("/study");
   }, [dataset, path, router]);
 
-  const edit = (value: Profile) => save({ kind: "edit", profile: value });
   const start = async (mode: Mode, queue: string[]) => {
     if (busy) return;
     const next = openSession(profile, mode, queue, studyDate(), uid());
@@ -412,7 +410,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const toggle = () => {
     const next = dark ? "light" : "dark";
     if (dataset)
-      void edit({ ...profile, settings: { ...profile.settings, theme: next } });
+      void save({
+        kind: "settings", changes: { theme: next },
+        profile: { ...profile, settings: { ...profile.settings, theme: next } },
+      });
     else setColor(next);
   };
   const study = path === "/study" && !!dataset;
@@ -531,7 +532,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
             waiting,
             retrying,
             save,
-            edit,
             start,
             bookmark,
             notice,

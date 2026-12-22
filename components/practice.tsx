@@ -13,7 +13,7 @@ import { Meter } from "./shared";
 
 const names = { grammar: "문법", reading: "독해" };
 
-export function Practice<Q extends Question>({ subject, questions, children }: {
+export function Practice<Q extends Question & { part?: number; parts?: number }>({ subject, questions, children }: {
   subject: Subject;
   questions: (group: number, sample: boolean) => Q[];
   children: (question: Q, graded: boolean) => ReactNode;
@@ -36,16 +36,16 @@ export function Practice<Q extends Question>({ subject, questions, children }: {
       return (day - 1) * daySize + 1;
     return resume ?? total;
   });
-  // Keep the reviewed item visible even after it leaves the queue.
+  // Keep the reviewed passage visible even after it leaves the queue.
   const [review, setReview] = useState<number | null>(null);
-  const [draft, setDraft] = useState<number>();
+  const [draft, setDraft] = useState<Partial<Record<number, number>>>({});
   const [retry, setRetry] = useState(false);
   const [reviewed, setReviewed] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const result = useRef<HTMLDivElement>(null);
   const jump = useRef<HTMLDetailsElement>(null);
-  const number = review || current;
-  const { day, index } = positionOf(number);
+  const requested = review || current;
+  const { day, index } = positionOf(requested);
   const bank = useMemo(() => {
     const cache = new Map<number, Q[]>();
     return (group: number) => {
@@ -67,14 +67,25 @@ export function Practice<Q extends Question>({ subject, questions, children }: {
   if (!hasReading(dataset.datasetId, account.library.book))
     return <main className="page">이 판본에는 연결된 {name} 문제가 없습니다.</main>;
 
-  const q = bank(day)[index];
-  const saved = settings.practiceAnswers?.[day]?.[subject]?.[index];
-  const graded = review !== null ? reviewed : !retry && saved != null;
-  const pick = graded && review === null ? saved : draft;
+  // A link, resume point or review ID can refer to either half of a passage.
+  const group = bank(day);
+  const offset = (group[index].part ?? 1) - 1;
+  const first = index - offset;
+  const items = group.slice(first, first + (group[index].parts ?? 1));
+  const number = requested - offset;
+  const last = number + items.length - 1;
+  const paired = items.length === 2;
+  const saved = items.map((_, i) => settings.practiceAnswers?.[day]?.[subject]?.[first + i]);
+  const graded = review !== null ? reviewed : !retry && saved.every((pick) => pick != null);
+  // Older records may contain just one answer. Prefill it without showing hints.
+  const picks = saved.map((pick, i) =>
+    graded && review === null ? pick : draft[i] ?? (retry || review !== null ? null : pick),
+  );
+  const ready = picks.every((pick) => pick != null);
   const complete = scores.count === total;
 
   function top() {
-    setDraft(undefined);
+    setDraft({});
     setRetry(false);
     setReviewed(false);
     if (jump.current) jump.current.open = false;
@@ -95,11 +106,12 @@ export function Practice<Q extends Question>({ subject, questions, children }: {
     top();
   }
   async function grade() {
-    if (pick == null || graded || busy) return;
+    if (!ready || graded || busy) return;
     const reviewing = review !== null;
-    const next = recordAnswer(settings, subject, number, q.answer, pick, reviewing, total);
+    const next = items.reduce((prior, q, i) =>
+      recordAnswer(prior, subject, number + i, q.answer, picks[i], reviewing, total), settings);
     const committed = await save({
-      kind: "practice", subject, number, pick, review: reviewing,
+      kind: "practice", subject, number, pick: picks[0], secondPick: picks[1], review: reviewing,
       profile: { ...profile, settings: next },
     });
     if (!committed) return;
@@ -107,12 +119,50 @@ export function Practice<Q extends Question>({ subject, questions, children }: {
     else {
       window.history.replaceState(null, "", `?question=${number}`);
       setRetry(false);
-      setDraft(undefined);
+      setDraft({});
     }
     requestAnimationFrame(() => {
       result.current?.focus({ preventScroll: true });
       result.current?.scrollIntoView({ block: "nearest" });
     });
+  }
+
+  function renderQuestion(q: Q, part: number) {
+    const itemNumber = number + part;
+    const pick = picks[part];
+    return (
+      <section className="panel pad question" key={itemNumber}>
+        <p className="accent text-sm font-semibold">
+          {(paired || review !== null) && `문제 ${itemNumber} · `}{q.type}
+        </p>
+        <fieldset disabled={busy}>
+          <legend lang={subject === "grammar" ? "en" : "ko"}>
+            {graded && subject === "grammar" ? q.prompt.replace("_____", q.choices[q.answer]) : q.prompt}
+          </legend>
+          {q.choices.map((choice, i) => {
+            const selected = pick === i;
+            const correct = graded && i === q.answer;
+            return (
+              <label key={i} className={correct ? "correct" : selected && graded ? "miss" : ""}>
+                <input type="radio" name={`choice-${itemNumber}`} checked={selected} disabled={graded}
+                  onChange={() => setDraft((prior) => ({ ...prior, [part]: i }))} />
+                <span>{i + 1}</span>
+                <span lang={/[가-힣]/.test(choice) ? "ko" : "en"}>{choice}</span>
+                {correct && <b>정답</b>}
+                {selected && graded && !correct && <b>내 답</b>}
+              </label>
+            );
+          })}
+        </fieldset>
+        {graded && (
+          <div className="reason" ref={part === 0 ? result : null} tabIndex={-1} aria-live="polite">
+            <strong>{pick === q.answer ? "맞았어요" : "틀렸어요"} · 정답 {q.answer + 1}번</strong>
+            {q.translation && <p>{q.translation}</p>}
+            <p>{q.explanation}</p>
+          </div>
+        )}
+      </section>
+    );
   }
 
   const header = (
@@ -128,7 +178,7 @@ export function Practice<Q extends Question>({ subject, questions, children }: {
     return <main className="page reading">{header}<p className="muted">복습할 오답이 없어요.</p></main>;
 
   return (
-    <main className={`page reading ${subject === "grammar" ? "grammar" : ""} space-y-4`}>
+    <main className={`page reading ${subject === "grammar" ? "grammar" : paired ? "paired" : ""} space-y-4`}>
       {header}
       {review !== null ? (
         <p className="muted">남은 오답 {pending.length}개 · 다시 맞히면 목록에서 빠져요.</p>
@@ -141,7 +191,7 @@ export function Practice<Q extends Question>({ subject, questions, children }: {
           <Meter value={scores.count} max={total} />
           <details ref={jump}>
             <summary className="row">
-              <strong>문제 {number.toLocaleString("ko-KR")}</strong>
+              <strong>문제 {number.toLocaleString("ko-KR")}{paired && "~" + last.toLocaleString("ko-KR")}</strong>
               <span className="inline">번호로 이동 <ChevronRight size={16} /></span>
             </summary>
             <form className="row" onSubmit={(event) => {
@@ -157,51 +207,21 @@ export function Practice<Q extends Question>({ subject, questions, children }: {
           </details>
         </section>
       )}
-      {children(q, graded)}
-      <section className="panel pad question" key={number}>
-        <p className="accent text-sm font-semibold">
-          {review !== null && `문제 ${number} · `}{q.type}
-        </p>
-        <fieldset disabled={busy}>
-          <legend lang={subject === "grammar" ? "en" : "ko"}>
-            {graded && subject === "grammar" ? q.prompt.replace("_____", q.choices[q.answer]) : q.prompt}
-          </legend>
-          {q.choices.map((choice, i) => {
-            const selected = pick === i;
-            const correct = graded && i === q.answer;
-            return (
-              <label key={i} className={correct ? "correct" : selected && graded ? "miss" : ""}>
-                <input type="radio" name="choice" checked={selected} disabled={graded}
-                  onChange={() => setDraft(i)} />
-                <span>{i + 1}</span>
-                <span lang={/[가-힣]/.test(choice) ? "ko" : "en"}>{choice}</span>
-                {correct && <b>정답</b>}
-                {selected && graded && !correct && <b>내 답</b>}
-              </label>
-            );
-          })}
-        </fieldset>
-        {graded && (
-          <div className="reason" ref={result} tabIndex={-1} aria-live="polite">
-            <strong>{pick === q.answer ? "맞았어요" : "틀렸어요"} · 정답 {q.answer + 1}번</strong>
-            {q.translation && <p>{q.translation}</p>}
-            <p>{q.explanation}</p>
-          </div>
-        )}
-      </section>
+      {children(items[0], graded)}
+      <div className="questions">{items.map(renderQuestion)}</div>
       {complete && graded && review === null && (
         <p className="accent text-center font-semibold">{name} {total.toLocaleString("ko-KR")}문제를 모두 풀었어요.</p>
       )}
       {!graded ? (
-        <button className="primary" disabled={busy || pick == null} onClick={grade}>채점하고 해설 보기</button>
+        <button className="primary" disabled={busy || !ready} onClick={grade}>채점하고 해설 보기</button>
       ) : review !== null ? (
         <button className="primary" disabled={busy} onClick={pending.length ? openReview : () => go(current)}>
           {pending.length ? "남은 오답 풀기" : back + " 돌아가기"}<ChevronRight />
         </button>
       ) : (
         <button className="primary" disabled={busy}
-          onClick={() => go(number < total ? number + 1 : resume ?? 1)}>
-          {number < total ? "다음 문제" : resume ? "남은 문제 이어 풀기" : "처음부터 보기"}<ChevronRight />
+          onClick={() => go(last < total ? last + 1 : resume ?? 1)}>
+          {last < total ? "다음 문제" : resume ? "남은 문제 이어 풀기" : "처음부터 보기"}<ChevronRight />
         </button>
       )}
       {review === null && (
@@ -213,7 +233,7 @@ export function Practice<Q extends Question>({ subject, questions, children }: {
                 <RotateCcw size={16} />다시 풀기
               </button>
             ) : (
-              <button disabled={busy || number === total} onClick={() => go(number + 1)}>건너뛰기<ChevronRight /></button>
+              <button disabled={busy || last === total} onClick={() => go(last + 1)}>건너뛰기<ChevronRight /></button>
             )}
           </div>
           <Link className="secondary" href={`/${other}`} prefetch={false}>

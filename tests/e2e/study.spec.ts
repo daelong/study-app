@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { demo } from "../../lib/demo";
+import { emptyProfile } from "../../lib/schema";
 import { mockSpeech } from "./speech";
 
 const button = (page: Page, name: string) =>
@@ -32,17 +33,18 @@ test.use({
   hasTouch: true,
   isMobile: true,
 });
-async function grade(page: Page, pick: number) {
-  await page.locator("fieldset label").nth(pick).tap();
+async function grade(page: Page, ...picks: number[]) {
+  for (const [index, pick] of picks.entries())
+    await page.locator(".question fieldset").nth(index).locator("label").nth(pick).tap();
   await button(page, "채점하고 해설 보기").click();
-  await expect(page.locator(".reason")).toBeVisible();
+  await expect(page.locator(".reason:visible")).toHaveCount(picks.length);
 }
 
-async function jump(page: Page, number: number) {
+async function jump(page: Page, number: number, range = String(number)) {
   await page.locator(".practice-progress summary").click();
   await page.getByLabel("문제 번호").fill(String(number));
   await button(page, "이동").click();
-  await expect(page.locator("summary strong")).toHaveText("문제 " + number);
+  await expect(page.locator("summary strong")).toHaveText("문제 " + range);
 }
 
 test("grammar saves each question, and correcting a review keeps the original grade", async ({ page }) => {
@@ -77,28 +79,62 @@ test("grammar saves each question, and correcting a review keeps the original gr
   await width(page);
 });
 
-test("reading carries a shared passage across questions and wraps to an unanswered item", async ({ page }) => {
+test("reading grades a shared passage together and keeps both original results after review", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await page.goto("/");
   await button(page, "샘플 단어 10개로 체험하기").click();
   await page.getByRole("link", { name: "독해", exact: true }).click();
-  await expect(page.getByText("공통 지문 · 1 / 2")).toBeVisible();
-  await expect(page.locator(".interpretation")).toHaveCount(0);
-  await grade(page, 1);
+  const number = page.locator(".practice-progress summary strong");
+  const questions = page.locator(".question fieldset");
+  const submit = button(page, "채점하고 해설 보기");
+  await expect(number).toHaveText("문제 1~2");
+  await expect(page.locator(".passage")).toHaveCount(1);
+  await expect(page.locator(".passage")).toContainText("sketchbook");
+  await expect(questions).toHaveCount(2);
+  for (const index of [0, 1])
+    await expect(questions.nth(index).locator("input")).toHaveCount(4);
+  await expect(submit).toBeDisabled();
+  await questions.nth(1).locator("label").first().tap();
+  await expect(submit).toBeDisabled();
+  await expect(page.locator(".reason, .interpretation, label.correct, label.miss")).toHaveCount(0);
+  await questions.first().locator("label").first().tap();
+  await questions.first().locator("label").nth(1).tap();
+  await expect(questions.locator("input:checked")).toHaveCount(2);
+  await expect(submit).toBeEnabled();
+  await expect(page.locator(".reason, .interpretation")).toHaveCount(0);
+  await shot(page, "pair-reading-before");
+  await submit.click();
+  await expect(page.locator(".reason:visible")).toContainText(["맞았어요", "틀렸어요"]);
+  await expect(page.locator(".practice-progress")).toContainText("2 / 20문제 완료");
+  await shot(page, "pair-reading-after");
   await page.locator(".interpretation summary").click();
   await expect(page.locator(".interpretation p")).toContainText("지난봄");
   await width(page);
-  await button(page, "다음 문제").click();
-  await expect(page.getByText("공통 지문 · 2 / 2")).toBeVisible();
-  await expect(page.locator(".passage")).toContainText("sketchbook");
-  await expect(page.locator(".interpretation")).toHaveCount(0);
-  await grade(page, 0);
   await page.reload();
-  await expect(page.locator("label.miss input")).toBeChecked();
+  await expect(questions.first().locator("label.correct input")).toBeChecked();
+  await expect(questions.nth(1).locator("label.miss input")).toBeChecked();
   await button(page, "오답 노트 1").click();
   await expect(page.locator(".passage")).toContainText("sketchbook");
-  await grade(page, 2);
+  await expect(page.locator(".reason, .interpretation, input:checked")).toHaveCount(0);
+  await grade(page, 1, 2);
   await button(page, "독해로 돌아가기").click();
+  await expect(button(page, "오답 노트 0")).toBeVisible();
+  await expect(page.getByText("정답 1개")).toBeVisible();
+  await expect(questions.nth(1).locator("label.miss input")).toBeChecked();
+  await button(page, "다시 풀기").click();
+  await expect(page.locator(".reason, .interpretation, input:checked")).toHaveCount(0);
+  await expect(submit).toBeDisabled();
+  await grade(page, 1, 2);
+  await expect(page.getByText("정답 2개")).toBeVisible();
+  await button(page, "다음 문제").click();
+  await expect(number).toHaveText("문제 3");
+  await expect(questions).toHaveCount(1);
+  await jump(page, 7, "6~7");
+  await expect(questions).toHaveCount(2);
+  await button(page, "건너뛰기").click();
+  await expect(number).toHaveText("문제 8~9");
+  await button(page, "이전 문제").click();
+  await expect(number).toHaveText("문제 6~7");
   await jump(page, 20);
   await grade(page, 1);
   await width(page);
@@ -110,19 +146,48 @@ test("reading carries a shared passage across questions and wraps to an unanswer
   await width(page);
 });
 
+test("reading resumes a partially graded passage without revealing its first explanation", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+  await button(page, "샘플 단어 10개로 체험하기").click();
+  await page.getByRole("link", { name: "설정", exact: true }).click();
+  const profile = emptyProfile();
+  profile.settings.practiceAnswers = { 1: { reading: [1, ...Array(19).fill(null)] } };
+  profile.settings.practiceNext = { reading: 2 };
+  page.once("dialog", (d) => d.accept());
+  await page.locator("input[type=file]").last().setInputFiles({
+    name: "partial.backup.json", mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({
+      schemaVersion: 1, datasetId: demo.datasetId, sourceSha256: demo.sourceSha256,
+      profile, events: [], exportedAt: new Date().toISOString(),
+    })),
+  });
+  await expect(page.getByRole("status")).toContainText("복원했어요");
+  await page.getByRole("link", { name: "독해", exact: true }).click();
+  await expect(page.locator(".practice-progress summary strong")).toHaveText("문제 1~2");
+  await expect(page.locator(".question input").nth(1)).toBeChecked();
+  await expect(page.locator(".reason, .interpretation, label.correct")).toHaveCount(0);
+  await expect(button(page, "채점하고 해설 보기")).toBeDisabled();
+  await shot(page, "pair-reading-desktop");
+  await page.locator(".question").last().locator("label").nth(2).click();
+  await button(page, "채점하고 해설 보기").click();
+  await expect(page.locator(".reason")).toHaveCount(2);
+  await expect(page.getByText("정답 2개")).toBeVisible();
+});
+
 test("saved scores and resume positions are independent and clear on reset", async ({ page }) => {
   await page.goto("/");
   await button(page, "샘플 단어 10개로 체험하기").click();
   const nav = (name: string) => page.getByRole("link", { name, exact: true }).click();
   await nav("독해");
-  await grade(page, 1);
+  await grade(page, 1, 0);
   await nav("문법");
   await expect(page.getByRole("heading", { name: "문법 연습" })).toBeVisible();
   await jump(page, 12);
   await grade(page, 2);
   await nav("독해");
   await expect(page.getByRole("heading", { name: "독해 연습" })).toBeVisible();
-  await expect(page.locator("summary strong")).toHaveText("문제 2");
+  await expect(page.locator("summary strong")).toHaveText("문제 3");
   await expect(page.getByText("정답 1개")).toBeVisible();
   await nav("문법");
   await expect(page.getByRole("heading", { name: "문법 연습" })).toBeVisible();
@@ -137,7 +202,7 @@ test("saved scores and resume positions are independent and clear on reset", asy
   for (const subject of ["문법", "독해"]) {
     await nav(subject);
     await expect(page.getByRole("heading", { name: subject + " 연습" })).toBeVisible();
-    await expect(page.locator("summary strong")).toHaveText("문제 1");
+    await expect(page.locator("summary strong")).toHaveText(subject === "독해" ? "문제 1~2" : "문제 1");
     await expect(page.getByText("정답 0개")).toBeVisible();
     await expect(button(page, "채점하고 해설 보기")).toBeDisabled();
     await expect(page.locator("input:checked")).toHaveCount(0);

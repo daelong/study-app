@@ -17,7 +17,7 @@ import {
   goals,
   speeds,
   emptyProfile,
-  type Settings,
+  type Preferences as PreferenceValues,
   type Backup,
 } from "@/lib/schema";
 import { dayLabel, readBackup } from "@/lib/engine";
@@ -36,7 +36,6 @@ export default function Preferences() {
   const {
     account,
     profile,
-    edit,
     dataset,
     events,
     today,
@@ -47,10 +46,10 @@ export default function Preferences() {
   } = useApp();
   const { settings } = profile;
   const sample = dataset.datasetId === "sample";
-  function update(change: Partial<Settings>) {
+  function update(change: Partial<PreferenceValues>) {
     if (
       Object.entries(change).every(
-        ([key, v]) => settings[key as keyof Settings] === v,
+        ([key, v]) => settings[key as keyof PreferenceValues] === v,
       )
     )
       return;
@@ -63,7 +62,7 @@ export default function Preferences() {
       delete next.sessions.new;
       if (next.active === "new") next.active = null;
     }
-    void edit(next);
+    void save({ kind: "settings", changes: change, profile: next });
   }
   function backup() {
     const data: Backup = {
@@ -122,12 +121,11 @@ export default function Preferences() {
       return;
     if (
       await save({
-        kind: "replace",
+        kind: "reset",
         profile: {
           ...emptyProfile(),
           settings: { ...settings, practiceAnswers: {}, practiceNext: {}, grammarReviewIds: [], readingReviewIds: [] },
         },
-        events: [],
       })
     )
       notice("진도를 초기화했어요.");

@@ -254,6 +254,12 @@ export async function openLibrary() {
 }
 
 function studyWrite(change: Exclude<LibraryChange, { kind: "activate" }>, previous: Profile) {
+  if (change.kind === "reset") return { kind: change.kind };
+  if (change.kind === "settings") return { kind: change.kind, changes: change.changes };
+  if (change.kind === "note") {
+    const { kind, original, changes } = change;
+    return { kind, original, changes };
+  }
   if (change.kind === "session") {
     const { mode } = change;
     const { id: sessionId, studyDate, queue } = change.profile.sessions[mode]!;
@@ -266,13 +272,12 @@ function studyWrite(change: Exclude<LibraryChange, { kind: "activate" }>, previo
     return { kind, wordId, marked };
   }
   if (change.kind === "practice") {
-    // The full profile stays in the local cache. Send only the graded item.
-    const { kind, subject, number, pick, review } = change;
-    return { kind, subject, number, pick, review };
+    // A shared passage sends both choices in the same request.
+    const { kind, subject, number, pick, secondPick, review } = change;
+    return { kind, subject, number, pick, secondPick, review };
   }
   if (change.kind === "replace") return { ...change, events: change.events.map(packEvent) };
   const { event, profile } = change;
-  if (!event) return change;
   // Offline grades can belong to a session that is no longer active or was replaced.
   const session = Object.values(profile.sessions).find((s) => s?.id === event.sessionId);
   const discard = (["new", "hard"] as const).filter(
@@ -315,10 +320,10 @@ export async function saveLibrary(
   if (!res.ok) throw new Error("Sync failed");
   const { revision, cursor } = commitSchema.parse(await res.json());
   const next = { ...state, profile: change.profile, revision };
-  if (change.kind === "replace") {
-    next.events = change.events;
-    Object.assign(next, projectHistory(change.events));
-  } else if (change.kind === "edit" && change.event) {
+  if (change.kind === "replace" || change.kind === "reset") {
+    next.events = change.kind === "reset" ? [] : change.events;
+    Object.assign(next, projectHistory(next.events));
+  } else if (change.kind === "edit") {
     const e = change.event;
     next.events = [...state.events, e];
     next.daily = { ...state.daily };
@@ -332,7 +337,7 @@ export async function saveLibrary(
     library.scope,
     next,
     cursor,
-    change.kind === "replace" ? null : library.cursor,
+    change.kind === "replace" || change.kind === "reset" ? null : library.cursor,
   );
   return { ...library, state: next, cursor };
 }

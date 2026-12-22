@@ -140,9 +140,11 @@ createServer(async (req, res) => {
       packed: existing.events.slice(start, end),
     });
   }
-  const practice = pathname === "/rest/v1/rpc/commit_voca_practice";
+  const pair = pathname === "/rest/v1/rpc/commit_voca_reading_pair";
+  const practice = pair || pathname === "/rest/v1/rpc/commit_voca_practice";
   const word = pathname === "/rest/v1/rpc/commit_voca_word";
-  if (practice || word || pathname === "/rest/v1/rpc/commit_voca_study") {
+  const preferences = pathname === "/rest/v1/rpc/commit_voca_settings";
+  if (practice || word || preferences || pathname === "/rest/v1/rpc/commit_voca_study") {
     if (!books.has(key)) return send({ code: "23503" }, 409);
     if ((existing?.revision ?? null) !== body.p_expected)
       return send({ code: "PT409" }, 409);
@@ -151,6 +153,37 @@ createServer(async (req, res) => {
       settings: { goal: 20, speed: 1, startDay: null, theme: "system" },
       sessions: {}, active: null, bookmarks: [],
     };
+    if (preferences) {
+      const change = body.p_change;
+      if (!change || "p_profile" in body || "p_events" in body || "profile" in change)
+        return send({ code: "PT400" }, 400);
+      const { kind, changes, original } = change;
+      const { settings } = profile;
+      const { ids = [], events = [] } = existing ?? {};
+      if (kind === "settings") {
+        Object.assign(settings, changes);
+        if ("goal" in changes || "startDay" in changes) {
+          delete profile.sessions.new;
+          if (profile.active === "new") profile.active = null;
+        }
+      } else if (kind === "note") {
+        const notes = settings.wordNotes ?? [];
+        const prior = notes.find((note) => note.word === original);
+        if (original !== null && !prior) return send({ code: "PT409" }, 409);
+        settings.wordNotes = notes.filter((note) => note !== prior);
+        if (changes !== null) settings.wordNotes.unshift({ ...prior, ...changes });
+      } else if (kind === "reset") {
+        Object.assign(settings, {
+          practiceAnswers: {}, practiceNext: {}, grammarReviewIds: [], readingReviewIds: [],
+        });
+        profile.sessions = {};
+        profile.active = null;
+        profile.bookmarks = [];
+        ids.length = events.length = 0;
+      } else return send({ code: "PT400" }, 400);
+      records.set(key, { revision, ids, profile, events });
+      return send({ revision, cursor: ids.at(-1) ?? "0" });
+    }
     if (word) {
       const change = body.p_change;
       if (!change || "p_profile" in body || "profile" in change)
@@ -191,26 +224,30 @@ createServer(async (req, res) => {
       return send({ revision, cursor: ids.at(-1) ?? "0" });
     }
     if (practice) {
-      if ("p_profile" in body || typeof body.p_correct !== "boolean")
+      if ("p_profile" in body || typeof body.p_correct !== "boolean" ||
+        (pair && typeof body.p_second_correct !== "boolean"))
         return send({ code: "PT400" }, 400);
       const { settings } = profile;
-      const { p_subject: subject, p_number: n } = body;
-      const day = Math.ceil(n / 20), i = (n - 1) % 20;
-      const width = subject === "grammar" ? 5 : 2;
-      const id = i < width
-        ? (day - 1) * width + i + 1
-        : 150 * width + (day - 1) * (20 - width) + i - width + 1;
-      const queue = subject + "ReviewIds";
-      settings[queue] = (settings[queue] ?? []).filter((item) => item !== id);
-      if (!body.p_correct) settings[queue].push(id);
-      if (!body.p_review) {
+      const subject = pair ? "reading" : body.p_subject;
+      function grade(n, pick, correct) {
+        const day = Math.ceil(n / 20), i = (n - 1) % 20;
+        const width = subject === "grammar" ? 5 : 2;
+        const id = i < width
+          ? (day - 1) * width + i + 1
+          : 150 * width + (day - 1) * (20 - width) + i - width + 1;
+        const queue = subject + "ReviewIds";
+        settings[queue] = (settings[queue] ?? []).filter((item) => item !== id);
+        if (!correct) settings[queue].push(id);
+        if (body.p_review) return;
         settings.practiceAnswers ??= {};
         settings.practiceNext ??= {};
         const group = settings.practiceAnswers[day] ??= {};
         group[subject] = Object.assign(Array(20).fill(null), group[subject]);
-        group[subject][i] = body.p_pick;
+        group[subject][i] = pick;
         settings.practiceNext[subject] = n % 3000 + 1;
       }
+      grade(body.p_number, body.p_pick, body.p_correct);
+      if (pair) grade(body.p_number + 1, body.p_second_pick, body.p_second_correct);
       const { ids = [], events = [] } = existing ?? {};
       records.set(key, { revision, ids, profile, events });
       return send({ revision, cursor: ids.at(-1) ?? "0" });

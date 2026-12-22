@@ -172,7 +172,7 @@ export function NoteEditor({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const { studyWords, account, profile, edit, busy } = useApp();
+  const { studyWords, account, profile, save: commit, busy } = useApp();
   const { book, user } = account.library;
   const notes = profile.settings.wordNotes ?? [];
   const suggest = useMemo(
@@ -257,6 +257,7 @@ export function NoteEditor({
       return;
     }
     const remaining = notes.filter((n) => n !== current);
+    let changes: Partial<WordNote> | null = null;
     if (remove) {
       if (
         !original ||
@@ -279,6 +280,10 @@ export function NoteEditor({
         );
         return;
       }
+      changes = Object.fromEntries(
+        Object.entries(result.data).filter(([field, value]) => original?.[field as keyof WordNote] !== value),
+      );
+      if (!Object.keys(changes).length) return onSaved();
       remaining.unshift(result.data);
       if (!wordNotes.safeParse(remaining).success) {
         setError(
@@ -288,9 +293,9 @@ export function NoteEditor({
       }
     }
     if (
-      await edit({
-        ...profile,
-        settings: { ...profile.settings, wordNotes: remaining },
+      await commit({
+        kind: "note", original: original?.word ?? null, changes,
+        profile: { ...profile, settings: { ...profile.settings, wordNotes: remaining } },
       })
     )
       onSaved();

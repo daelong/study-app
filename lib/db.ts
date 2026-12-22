@@ -1,8 +1,10 @@
 import { openDB, type DBSchema } from "idb";
 import type { Subject } from "./practice";
+import type { WordNote } from "./word-notes";
 import {
   emptyProfile,
   type Mode,
+  type Preferences,
   type ReviewEvent,
   type Dataset,
   type Profile,
@@ -87,6 +89,9 @@ export type Change =
       theme?: Profile["settings"]["theme"];
     }
   | { kind: "replace"; profile: Profile; events: ReviewEvent[] }
+  | { kind: "reset"; profile: Profile }
+  | { kind: "settings"; profile: Profile; changes: Partial<Preferences> }
+  | { kind: "note"; profile: Profile; original: string | null; changes: Partial<WordNote> | null }
   | { kind: "session"; profile: Profile; mode: Mode }
   | { kind: "bookmark"; profile: Profile; wordId: string; marked: boolean }
   | {
@@ -95,9 +100,10 @@ export type Change =
       subject: Subject;
       number: number;
       pick: number;
+      secondPick?: number;
       review: boolean;
     }
-  | { kind: "edit"; profile: Profile; event?: ReviewEvent };
+  | { kind: "edit"; profile: Profile; event: ReviewEvent };
 export async function persist(
   state: Snapshot,
   change: Change,
@@ -143,12 +149,12 @@ export async function persist(
         ]);
       } else {
         profile = change.profile;
-        if (change.kind === "replace") {
-          events = change.events;
+        if (change.kind === "replace" || change.kind === "reset") {
+          events = change.kind === "reset" ? [] : change.events;
           ({ progress, daily } = projectHistory(events));
           await log.delete(range(key));
           await Promise.all(events.map((e, i) => log.add(e, [key, i])));
-        } else if (change.kind === "edit" && change.event) {
+        } else if (change.kind === "edit") {
           const e = change.event;
           await log.add(e, [key, events.length]);
           events = [...events, e];

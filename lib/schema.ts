@@ -125,6 +125,7 @@ const settings = z.object({
   readingReviewIds: reviewIds.optional(),
 });
 export type Settings = z.infer<typeof settings>;
+export type Preferences = Pick<Settings, "theme" | "goal" | "speed" | "startDay">;
 export const profileSchema = z.object({
   settings,
   bookmarks: uniqueIds,

@@ -74,6 +74,7 @@ for (const subject of ["문법", "독해"]) {
     await start(page);
     await nav(page, subject);
     const number = page.locator(".practice-progress summary strong");
+    const next = subject === "독해" ? "문제 21~22" : "문제 21";
     await expect(page.getByText("0 / 3,000문제 완료", { exact: true })).toBeVisible();
     await expect(page.locator(".reading select")).toHaveCount(0);
     for (const target of [20, 3000]) {
@@ -89,17 +90,17 @@ for (const subject of ["문법", "독해"]) {
       await noOverflow(page);
       if (target === 20) {
         await button(page, "다음 문제").click();
-        await expect(number).toHaveText("문제 21");
+        await expect(number).toHaveText(next);
         await nav(page, subject === "문법" ? "독해" : "문법");
         await expect(page.getByRole("heading", { name: subject === "문법" ? "독해 연습" : "문법 연습" })).toBeVisible();
-        await expect(number).toHaveText("문제 1");
+        await expect(number).toHaveText(subject === "문법" ? "문제 1~2" : "문제 1");
         await nav(page, subject);
         await expect(page.getByRole("heading", { name: subject + " 연습" })).toBeVisible();
-        await expect(number).toHaveText("문제 21");
+        await expect(number).toHaveText(next);
       }
     }
     await button(page, "남은 문제 이어 풀기").click();
-    await expect(number).toHaveText("문제 1");
+    await expect(number).toHaveText(subject === "독해" ? "문제 1~2" : "문제 1");
     await expect(page.getByText("2 / 3,000문제 완료", { exact: true })).toBeVisible();
   });
 }

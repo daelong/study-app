@@ -30,6 +30,8 @@ test("3,000 questions per subject have answers, explanations and stable original
       reading.set(q.passage, (reading.get(q.passage) ?? 0) + 1);
       if (q.parts === 2) {
         const other = texts[i + (q.part === 1 ? 1 : -1)];
+        // These starts must match commit_voca_reading_pair in Supabase.
+        if (q.part === 1) expect([1, 6, 8]).toContain(i + 1);
         expect(other.passage).toBe(q.passage);
         expect(other.prompt).not.toBe(q.prompt);
       }

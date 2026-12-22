@@ -99,6 +99,29 @@ test("practice sends only the graded item even with a full review queue", async 
   }
 });
 
+test("two reading choices share one request without the rest of the profile", async () => {
+  const library = {
+    ...emptyLibrary, book: edit.key, user: { id: edit.owner, email: "student@example.com" },
+    state: { ...initial, profile, revision: edit.owner }, cursor: "3",
+  };
+  const item = {
+    kind: "practice", subject: "reading", number: 2988, pick: 2, secondPick: 0, review: false,
+  } as const;
+  const request = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    Response.json({ revision: edit.owner, cursor: "3" }),
+  );
+  try {
+    await saveLibrary(library, { ...item, profile });
+    expect(request).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(String(request.mock.calls[0][1]?.body));
+    expect(body).toEqual({ ...item, owner: edit.owner, key: edit.key, revision: edit.owner });
+    expect(writeSchema.parse(body)).toEqual(body);
+    expect(writeSchema.safeParse({ ...body, subject: "grammar" }).success).toBe(false);
+  } finally {
+    request.mockRestore();
+  }
+});
+
 test("a word rating carries only its event, cursor and invalidated sessions, even after a rebase", async () => {
   const hard = openSession(open, "hard", ["0002"], day, "b".repeat(32));
   const current = openSession(hard, "day", ["0001", "0002"], day, "c".repeat(32));
@@ -126,6 +149,59 @@ test("a word rating carries only its event, cursor and invalidated sessions, eve
       expect(writeSchema.parse(body)).toEqual(body);
       expect(saved.state).toEqual(next);
     }
+  } finally {
+    request.mockRestore();
+  }
+});
+
+test("settings and personal notes accept only the fields of their own action", () => {
+  const version = { owner: edit.owner, key: edit.key, revision: null };
+  for (const action of [
+    { kind: "settings", changes: { startDay: null } },
+    { kind: "note", original: "plan", changes: { meaningKo: "계획" } },
+    { kind: "note", original: "plan", changes: null },
+    { kind: "reset" },
+  ]) {
+    const body = { ...version, ...action };
+    expect(writeSchema.parse(body)).toEqual(body);
+    expect(writeSchema.safeParse({ ...body, profile }).success).toBe(false);
+  }
+  for (const action of [
+    { kind: "settings", changes: {} },
+    { kind: "settings", changes: { goal: 50 } },
+    { kind: "settings", changes: { theme: "dark", practiceAnswers: {} } },
+    { kind: "note", original: null, changes: { word: "plan" } },
+    { kind: "note", original: null, changes: null },
+    { kind: "note", original: "plan", changes: {} },
+    { kind: "note", original: "plan", changes: { goal: 10 } },
+    { kind: "reset", events: [] },
+  ]) {
+    expect(writeSchema.safeParse({ ...version, ...action }).success).toBe(false);
+  }
+});
+
+test("reset clears local history with a small request and restore still replaces the record", async () => {
+  const version = { owner: edit.owner, key: edit.key, revision: edit.owner };
+  const events = [first.event];
+  const library = {
+    ...emptyLibrary, book: edit.key, user: { id: edit.owner, email: "student@example.com" },
+    state: { ...initial, profile, events, ...projectHistory(events), revision: version.revision },
+    cursor: "1",
+  };
+  const request = vi.spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(Response.json({ revision: version.revision, cursor: "0" }))
+    .mockResolvedValueOnce(Response.json({ revision: version.revision, cursor: "1" }));
+  try {
+    const next = emptyProfile();
+    const reset = await saveLibrary(library, { kind: "reset", profile: next });
+    expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({ ...version, kind: "reset" });
+    expect(reset.cursor).toBe("0");
+    expect(reset.state).toEqual({ ...initial, profile: next, revision: version.revision });
+    const restored = await saveLibrary(reset, { kind: "replace", profile, events });
+    expect(JSON.parse(String(request.mock.calls[1][1]?.body))).toEqual({
+      ...version, kind: "replace", profile, events: [packEvent(first.event)],
+    });
+    expect(restored.state).toEqual(library.state);
   } finally {
     request.mockRestore();
   }

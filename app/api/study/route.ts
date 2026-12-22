@@ -66,7 +66,21 @@ export async function PUT(req: Request) {
     if (owner !== user.id) return json({ error: "account_changed" }, 401);
     const version = { p_key: key, p_expected: revision };
     let commit;
-    if (write.kind === "practice") {
+    if (write.kind === "practice" && write.secondPick !== undefined) {
+      const { day, index } = positionOf(write.number);
+      const items = (await import("@/app/reading/bank")).readingQuestions(day, false);
+      if (items[index].part !== 1 || items[index].parts !== 2)
+        return json({ error: "invalid_record" }, 400);
+      commit = db.rpc("commit_voca_reading_pair", {
+        ...version,
+        p_number: write.number,
+        p_pick: write.pick,
+        p_correct: write.pick === items[index].answer,
+        p_second_pick: write.secondPick,
+        p_second_correct: write.secondPick === items[index + 1].answer,
+        p_review: write.review,
+      });
+    } else if (write.kind === "practice") {
       commit = db.rpc("commit_voca_practice", {
         ...version,
         p_subject: write.subject,
@@ -75,6 +89,8 @@ export async function PUT(req: Request) {
         p_correct: write.pick === await answerFor(write.subject, write.number),
         p_review: write.review,
       });
+    } else if (write.kind === "settings" || write.kind === "note" || write.kind === "reset") {
+      commit = db.rpc("commit_voca_settings", { ...version, p_change: write });
     } else if ("profile" in write) {
       commit = db.rpc("commit_voca_study", {
         ...version,

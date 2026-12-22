@@ -2,6 +2,7 @@ import { z } from "zod";
 import { eventSchema, modes, profileSchema, uniqueIds, wordId, type ReviewEvent } from "./schema";
 import { readBackup, studyDate } from "./engine";
 import { questionCount } from "./practice";
+import { wordNote } from "./word-notes";
 
 export const keySchema = z.string().regex(/^[0-9a-f]{64}$/);
 // SQL identity is bigint. Keep it lossless even after Number.MAX_SAFE_INTEGER.
@@ -84,8 +85,20 @@ const version = {
 };
 const base = { ...version, profile: recordProfile };
 const sessionRef = { ...version, mode: z.enum(modes), sessionId: z.string().regex(sessionId) };
+const preferenceChanges = profileSchema.shape.settings
+  .pick({ theme: true, goal: true, speed: true, startDay: true })
+  .partial().strict().refine((changes) => Object.keys(changes).length > 0);
 export const writeSchema = z
   .discriminatedUnion("kind", [
+    z.strictObject({ ...version, kind: z.literal("reset") }),
+    z.strictObject({ ...version, kind: z.literal("settings"), changes: preferenceChanges }),
+    z.strictObject({
+      ...version,
+      kind: z.literal("note"),
+      original: wordNote.shape.word.nullable(),
+      changes: z.strictObject(wordNote.shape).partial()
+        .refine((changes) => Object.keys(changes).length > 0).nullable(),
+    }).refine(({ original, changes }) => original !== null || wordNote.safeParse(changes).success),
     z.strictObject({
       ...sessionRef,
       kind: z.literal("start"),
@@ -108,8 +121,9 @@ export const writeSchema = z
       subject: z.enum(["grammar", "reading"]),
       number: z.int().min(1).max(questionCount),
       pick: z.int().min(0).max(3),
+      secondPick: z.int().min(0).max(3).optional(),
       review: z.boolean(),
-    }),
+    }).refine((item) => item.secondPick === undefined || item.subject === "reading"),
     z.strictObject({
       ...base,
       kind: z.literal("edit"),
