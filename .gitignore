@@ -11,6 +11,7 @@ __pycache__/
 !.env.example
 *.log
 tmp/
+models/exam/
 .DS_Store
 node_modules/
 .next/

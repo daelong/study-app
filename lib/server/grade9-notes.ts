@@ -31,7 +31,7 @@ export const notes: Record<keyof typeof papers, Note[]> = {
     ["어휘", "병이 빠르게 퍼진다는 이유로 완전히 없애기 어렵다는 뜻을 추론한다.", "eradicate spread disease eliminate rapidly 근절하다 박멸하다 확산 질병"],
     ["어휘", "기한을 지키고 남의 시간을 존중하는 행동으로 업무 태도를 보여 준다.", "punctuality deadline meet a deadline commitment prompt 시간 엄수 기한 약속 책임"],
     ["어법 빈칸", "조사 중인 자금의 추정 액수를 과거분사로 덧붙인다.", "believed estimate investigation amount fund 추정하다 금액 조사"],
-    ["메신저", "차종별 가격을 비교한 뒤 예산 제약 때문에 할인 제안을 받아들인다.", "budget afford discount expensive vehicle deal 예산 할인 가격 여유"],
+    ["메신저", "차종별 가격을 비교한 뒤 예산이 빠듯해 할인 가능 여부를 묻는다.", "budget afford discount expensive vehicle deal 예산 할인 가격 여유"],
     ["대화", "발표 후 자료를 요청할 사람을 고려해 공유 방법을 제안한다.", "share copy material digital distribute attendee 배포 자료 참석자 공유하다"],
     ["제목", "주차 위반을 사칭하는 메시지의 위험과 피해야 할 행동을 알린다.", "warning alert scam fake payment fine parking 경고 사기 납부 주차 벌금"],
     ["내용 일치", "주차 고지서를 보낼 때 등록 차량 소유자와 우편 발송 경로를 확인한다.", "mailing address postal address registered owner notify ticket mail 주소 우편 발송 소유자 통지"],
@@ -52,7 +52,7 @@ export const notes: Record<keyof typeof papers, Note[]> = {
   "2026 국가직 가": [
     ["어휘", "기후가 살기 어려워진 지역과 이주할 지역의 환경을 대비한다.", "habitable climate migration suitable environment 거주 적합 이주 기후"],
     ["어휘", "시선을 떼기 어렵다는 반응을 단서로 전달 내용의 흡인력을 추론한다.", "compelling attention convincing attract persuasive 강렬한 설득력 주의 끌다"],
-    ["어법 빈칸", "에너지 사용을 요구하는 절에서 두 동사를 원형으로 나란히 쓴다.", "require utilize renewable efficient electricity 요구하다 활용 재생 효율"],
+    ["어법 빈칸", "발전 설비의 재생 에너지 활용과 효율적인 작동을 요구하는 절에서 두 동사를 원형으로 나란히 쓴다.", "require utilize renewable efficient electricity 요구하다 활용 재생 효율"],
     ["메신저", "사무실 기기 문제를 해결할 담당자를 묻고 연락처를 확인한다.", "printer technician contact extension repair assist 고장 수리 연락처 담당자 내선"],
     ["대화", "야근을 하는 상대에게 사업의 예상 완료 시점을 묻는다.", "overtime completion due date project finish 초과근무 야근 완료 예정"],
     ["제목", "가정과 학교 등에 통일된 재활용 규칙을 도입하는 취지를 요약한다.", "simplify recycling policy standard rule waste 간소화 규칙 정책 재활용"],

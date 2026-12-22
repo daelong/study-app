@@ -1,7 +1,18 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { retrieveExamNotes } from "../../lib/server/exam-retrieval";
+import type { SearchDB } from "../../lib/server/exam-vector";
 import { notes } from "../../lib/server/grade9-notes";
 import papers from "../../lib/server/grade9-terms.json";
+import { fuseRanks } from "../../lib/server/hybrid-search";
+
+vi.mock("../../lib/server/exam-vector", () => ({ vectorSearch: async () => [] }));
+const options = { key: "", signal: new AbortController().signal, db: {} as SearchDB };
+
+test("reciprocal rank fusion promotes common child IDs, deduplicates and breaks ties stably", () => {
+  expect(fuseRanks(["a", "b", "c"], ["d", "c", "c", "b"])).toEqual(["b", "c", "a", "d"]);
+  expect(fuseRanks(["a", "b"], [])).toEqual(["a", "b"]);
+  expect(fuseRanks([], ["c", "d"])).toEqual(["c", "d"]);
+});
 
 test("all four papers have 20 aligned notes and the correct booklet's final answers", () => {
   const answers = {
@@ -36,8 +47,9 @@ test.each([
   ["dispatcher", "출동하다", "2026 지방직 D형 5번", "구급차"],
 ])(
   "retrieves a source and only an authored clue for %s / %s",
-  (word, meaning, source, clue) => {
-    const match = retrieveExamNotes(word, meaning);
+  async (word, meaning, source, clue) => {
+    const { data: match } = await retrieveExamNotes(word, meaning, options);
+    if (!match) throw new Error("Expected lexical fallback");
     expect(match.styleOnly).toBe(false);
     expect(match.notes.length).toBeLessThanOrEqual(2);
     expect(match.notes).toContainEqual({
@@ -48,8 +60,8 @@ test.each([
   },
 );
 
-test("unmatched words get a clearly labelled pattern instead of a false contextual hit", () => {
+test("unmatched words get a clearly labelled pattern instead of a false contextual hit", async () => {
   for (const term of ["photosynthesis", "be", "the"]) {
-    expect(retrieveExamNotes(term, "").styleOnly).toBe(true);
+    expect((await retrieveExamNotes(term, "", options)).data?.styleOnly).toBe(true);
   }
 });

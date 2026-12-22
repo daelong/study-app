@@ -5,6 +5,8 @@ import { generateReviewedExample } from "@/lib/server/ollama";
 
 const requestSchema = exampleRequest.extend({ owner: z.uuid() });
 
+export const maxDuration = 60;
+
 export async function POST(req: Request) {
   if (!validOrigin(req)) return json({ error: "origin" }, 403);
   if (!req.headers.get("content-type")?.startsWith("application/json"))
@@ -30,8 +32,9 @@ export async function POST(req: Request) {
     const result = await generateReviewedExample(
       { word, meaningKo },
       {
+        db,
         key,
-        signal: AbortSignal.any([req.signal, AbortSignal.timeout(25_000)]),
+        signal: AbortSignal.any([req.signal, AbortSignal.timeout(50_000)]),
       },
     );
     return "data" in result

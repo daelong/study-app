@@ -44,7 +44,7 @@ on conflict do nothing;
 | 계정과 판본별 설정, 세션, 즐겨찾기, 모르는 단어, 동기화 위치 | `public.voca_study_profiles` |
 | 계정별 마지막 예문 요청 날짜와 횟수 | `voca_private.example_usage` |
 | 세션별 평가 시각, 단어 번호, 평가 점수, 순서 | `voca_private.ratings` |
-| 이전 교재와 평가 이력 보관본 | `voca_private.editions`, `public.voca_books`, `voca_active_books`, `voca_review_events` |
+| 구버전 교재·선택 정보와 평가 이력용 테이블 (운영 DB의 교재 원본 삭제 완료) | `voca_private.editions`, `public.voca_books`, `voca_active_books`, `voca_review_events` |
 | 단어장과 학습 기록의 암호화된 기기 사본 | 별도 IndexedDB `voca-cloud-cache` |
 | 서버 확인을 기다리는 평가 | IndexedDB `voca-study-outbox`에 계정과 판본별로 암호화해 보관 |
 | 샘플 체험 기록 | 브라우저 IndexedDB의 demo 영역 |
@@ -89,7 +89,9 @@ from voca_private.ratings;
 
 이 프로젝트의 Supabase Cloud 인스턴스는 [voca-3000](https://supabase.com/dashboard/project/gofxlhcjxcamfuoupwtb)입니다. 문법·독해 채점용 `20261222031309_voca_practice.sql`, 단어 학습용 `20261222032824_voca_word.sql`, 설정·개인 단어·초기화용 `20261222043948_voca_settings.sql`, 독해 공통 지문용 `20261222055718_voca_reading_pair.sql`을 적용했습니다. 다른 인스턴스에서는 앱을 배포하기 전에 네 함수를 준비하세요. 이미 적용한 마이그레이션은 중복 실행하지 마세요.
 
-**JSON 전환 순서** 기존 운영 DB에서는 먼저 새 앱을 배포하고 로그인·학습·진도 동기화를 확인한 뒤 [20261222063000_voca_json_course.sql](supabase/migrations/20261222063000_voca_json_course.sql)을 적용합니다. 새 앱은 전환 전후의 조회 함수를 모두 지원합니다. 이 SQL은 기존 판본 키와 캐시 키 생성용 값을 유지하고 구버전의 DB 원문 다운로드와 등록을 차단합니다. 기존 원문과 학습 기록은 삭제하지 않습니다. 새 DB에서는 전체 마이그레이션을 순서대로 적용하면 단어 업로드 없이 시작할 수 있습니다.
+**운영 DB의 JSON 전환** [20261222075738_voca_json_course.sql](supabase/migrations/20261222075738_voca_json_course.sql)을 적용했습니다. 기존 판본 키와 캐시 키 생성용 값을 유지하며 DB를 통한 교재 원문 등록과 다운로드를 차단합니다. 운영 DB에서 서버 JSON과 일치한 교재 원본 두 건과 구버전 교재 선택 정보는 별도로 삭제했습니다. 학습 기록은 유지했습니다. 배포할 앱은 `lib/server/words.json`을 포함하는 버전이어야 합니다.
+
+다른 기존 인스턴스는 파일 기반 앱을 먼저 배포하고 로그인·학습·진도 동기화를 확인한 뒤 전환 SQL을 적용합니다. SQL 자체는 이전 교재 원본을 삭제하지 않습니다. 새 DB에서는 전체 마이그레이션을 순서대로 적용하면 단어 업로드 없이 시작할 수 있습니다.
 
 1. 다른 인스턴스를 사용할 때만 `supabase/migrations/`의 SQL을 순서대로 적용합니다. `supabase/tests/rls.sql`은 SQL Editor에서 실행하는 트랜잭션 테스트입니다. 두 개의 임시 사용자를 이용하고 마지막에 롤백합니다.
 2. 루트의 `.env.example`을 참고해 `.env.local`에 `SUPABASE_URL`과 `SUPABASE_PUBLISHABLE_KEY`를 설정합니다. 대시보드의 Connect에서 URL과 `sb_publishable_` 키를 확인할 수 있습니다. 서비스 역할 키는 사용하지 않습니다. Vercel에도 같은 변수와 고정 사이트 주소 `APP_ORIGIN`을 설정하고 다시 빌드합니다. 개발 환경은 APP_ORIGIN을 비워 둘 수 있습니다.
@@ -109,7 +111,7 @@ from voca_private.ratings;
 
 **단어장 → 모르는 단어**에서 검색하고, 단어와 문장을 듣거나 연필 버튼으로 수정·삭제합니다. 목록은 DAY 순서, 학습 목표, 복습 일정과 통계에 영향을 주지 않습니다. 같은 계정과 판본에서 동기화하며 체험 목록은 이 브라우저에만 남습니다. 진도 초기화 후에도 유지되고 백업을 복원하면 백업 당시의 목록으로 교체됩니다. 서버의 400KB 학습 프로필 한도 중 개인 목록에 100KB를 배정했습니다. 저장할 수 있는 단어 수는 예문 길이에 따라 달라집니다.
 
-**AI 예문 생성**은 로그인한 회원이 버튼을 누를 때만 동작합니다. 원하는 뜻을 적으면 그 용법을 우선합니다. 서버가 [2025~2026년 국가직·지방직 9급 영어 80문항 분석](docs/grade9-rag.md)에서 표현과 뜻에 맞는 단서를 최대 2개 찾습니다. 입력한 표현과 뜻, 참고 문항 번호와 풀이 단서로 [Ollama Cloud](https://docs.ollama.com/cloud)가 연습용 예문을 만듭니다. 원문 PDF와 단어장 전체는 보내지 않습니다.
+**AI 예문 생성**은 로그인한 회원이 버튼을 누를 때만 동작합니다. 원하는 뜻을 적으면 그 용법을 우선합니다. 서버가 [9급 영어 기출 80문항 분석](docs/grade9-rag.md)에서 키워드와 다국어 임베딩으로 후보를 찾습니다. [Ollama Cloud](https://docs.ollama.com/cloud)가 입력한 표현과 뜻을 기준으로 후보를 다시 비교하고, 선택된 단서를 참고해 예문을 만듭니다. 원문 PDF와 단어장 전체는 보내지 않습니다.
 
 같은 모델에 별도로 초안을 보내 문맥상 뜻과 영어 예문, 한국어 해석을 검수하고 오류를 수정합니다. 검수에 실패하면 입력란을 그대로 유지합니다. 화면에서 수정된 항목과 참고 문항을 확인할 수 있습니다. ‘유형만 참고’는 뜻에 맞는 문항을 찾지 못해 예문 구성 방식만 참고한 경우입니다. [실제 생성과 교정 사례](docs/grade9-evaluation.md)도 확인할 수 있습니다.
 
@@ -117,7 +119,17 @@ from voca_private.ratings;
 
 1. 운영 DB에는 `supabase/migrations/20261221130307_voca_example_quota.sql`을 적용했습니다. 다른 DB에서는 이 마이그레이션이 누락된 경우에만 적용합니다. 일반 단어 관리와 학습 자료 추천은 이 SQL이나 키 없이 작동합니다.
 2. [Ollama에서 발급한 키](https://ollama.com/settings/keys)를 로컬의 `.env.local` 또는 배포 서버 환경 변수 `OLLAMA_API_KEY`에 넣고 재시작 또는 재배포합니다. 기본 모델은 `gemma4:31b`이며 `OLLAMA_MODEL`로 변경할 수 있습니다. 키를 클라이언트 코드나 공개 환경 변수에 넣지 마세요. 로컬 Ollama 설치는 필요 없습니다.
-3. [모델별 요금](https://ollama.com/pricing)은 서버 API 키 소유자에게 청구됩니다. `POST /api/examples`는 로그인과 요청 출처를 검증한 뒤 `reserve_voca_example`으로 한국 시간 기준 계정당 하루 50회까지 요청을 허용합니다. 버튼을 한 번 누르면 앱 한도 1건을 사용하며 생성과 검수로 최대 2회의 모델 사용료가 발생합니다. 여러 회원의 사용량은 합산 청구됩니다. DB에는 한도 관리용으로 계정 ID, 날짜와 횟수만 남깁니다. 한도를 확인하지 못하면 요청을 보내지 않습니다. 외부 요청 실패도 횟수에 포함되며 자동으로 재시도하지 않습니다.
+3. [모델별 사용량과 요금](https://ollama.com/pricing)은 서버 API 키 소유자의 플랜을 따릅니다. `POST /api/examples`와 `POST /api/exam`은 로그인과 요청 출처를 검증한 뒤 `reserve_voca_example`으로 한국 시간 기준 계정당 하루 50회를 공유합니다. 생성 버튼을 한 번 누르면 앱 한도 1건을 사용합니다. Ollama 호출은 예문과 주제 지정 문제의 경우 재정렬·생성·검수까지 최대 3회, 주제 없는 문제는 최대 2회입니다. 한도를 확인하지 못하면 요청을 보내지 않습니다. 외부 요청 실패도 횟수에 포함되며 자동으로 재시도하지 않습니다.
+4. 운영 Supabase에는 [pgvector 마이그레이션](supabase/migrations/20261222091853_voca_exam_vectors.sql)과 기출 80문항의 검색용 벡터를 적용했습니다. 단어·문법·독해 교재는 계속 JSON으로 관리합니다. 임베딩은 앱 서버 CPU에서 계산하므로 별도 임베딩 API 키는 필요 없습니다. 서버 CPU·메모리와 DB 저장·전송 사용량에는 각 서비스의 요금제가 적용됩니다. [모델 준비 및 재색인 절차](docs/grade9-rag.md#하이브리드-검색과-운영)를 참고하세요.
+
+## 문법·독해 AI 추가 문제
+
+로그인 후 **문법 또는 독해 → AI 추가 문제 → 직접 생성**에서 유형을 고르고, 필요하면 주제를 80자 이내로 입력합니다. 예를 들어 어법 오류에 ‘주어와 동사 사이에 관계절이 있는 문장’, 공통 지문에 ‘신청 기간과 예외 조건’을 요청할 수 있습니다. 주제를 Ollama Cloud에 전송하므로 개인정보를 입력하지 마세요.
+
+- 주제가 있으면 [기출 자료 검색](docs/grade9-rag.md)으로 풀이 방식이 가까운 문항을 찾습니다. 주제가 없으면 선택한 유형에서 무작위로 고릅니다. 기출 지문은 복제하지 않고 새 문제를 만듭니다. AI가 다시 푼 답과 초안의 답이 다르면 문제를 표시하지 않습니다. 이렇게 확인한 문항에도 오류가 있을 수 있습니다.
+- 독해 공통 지문은 두 답을 모두 고른 뒤 채점합니다. 채점 후 해설과 전체 해석, 참고한 문항 번호를 볼 수 있습니다. 추가 문제는 이 화면에서만 풀며 기존 3,000문제의 점수, 진도, 오답 목록과 분리됩니다.
+- **관리자 검수**는 Supabase 관리자에게만 표시됩니다. 과목과 유형을 고르고 **검수용 문제 생성** 후 지문·선택지·정답·해석·해설을 확인합니다. 승인한 세트를 최대 20개까지 모아 **승인 문제 JSON 받기**로 내려받습니다. 이 화면을 떠나면 승인 목록이 사라집니다.
+- 파일은 현재 배포된 자료에 승인분을 더한 전체 배열입니다. 같은 지문은 한 번만 넣습니다. [lib/server/reviewed-questions.json](lib/server/reviewed-questions.json)에 변경분을 반영하고 다시 배포하면 **검수 문제**에 나타납니다. 다른 사람이 추가한 최신 항목을 덮어쓰지 않도록 병합 전에 파일 차이를 확인하세요. 내려받기 자체는 운영 파일을 변경하지 않습니다. 검수 문제를 푸는 동안에는 모델 사용량을 차감하지 않습니다.
 
 ## 원본 PDF 변환
 
@@ -212,7 +224,7 @@ python scripts/check_release.py
 
 1. 배포 전 `lib/server/words.json`이 Git에 포함되고 저장소 접근 권한이 적절한지 확인합니다. 원본 PDF, 개인 JSON, 원문 로그, 백업은 제외합니다. 서버 단어장을 public 폴더, 브라우저 번들 또는 환경 변수에 넣지 마세요. [Vercel 파일 제외 안내](https://vercel.com/docs/deployments/vercel-ignore)
 2. Vercel의 **Add New → Project**에서 교재와 앱을 관리하는 비공개 저장소를 가져옵니다. [Vercel Git 연결 안내](https://vercel.com/docs/git)
-3. 루트는 저장소 최상위, 프레임워크는 Next.js, Node.js는 24.x, 설치는 `npm ci`, 빌드는 `npm run build`로 설정합니다. 출력 디렉터리는 프레임워크 기본값을 사용합니다. [Vercel 빌드 설정](https://vercel.com/docs/builds/configure-a-build)
+3. 루트는 저장소 최상위, 프레임워크는 Next.js, Node.js는 24.x, 설치는 `npm ci`, 빌드는 `npm run build`로 설정합니다. 빌드에서 Hugging Face의 공개 모델을 내려받으므로 빌드 스크립트를 건너뛰지 마세요. Linux에서 사용하지 않는 CUDA 다운로드를 막기 위해 설치 환경 변수 `ONNXRUNTIME_NODE_INSTALL=skip`을 설정할 수 있습니다. 출력 디렉터리는 프레임워크 기본값을 사용합니다. [Vercel 빌드 설정](https://vercel.com/docs/builds/configure-a-build)
 4. 배포 후 고정 주소에서 먼저 샘플로 확인하고 회원으로 로그인해 9급 공무원 과정이 자동으로 열리는지 확인합니다. 비로그인 기록은 고정 주소로 자동 이동하지 않습니다. 운영 주소를 Google 인증과 Supabase 반환 URL 설정에 반영하세요.
 
 ### 코드 위치

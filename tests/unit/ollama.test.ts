@@ -1,13 +1,16 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { POST } from "../../app/api/examples/route";
+import { examDocuments } from "../../lib/server/exam-corpus";
+import { vectorSearch } from "../../lib/server/exam-vector";
 
 const owner = "cdd055ce-2cef-4ecc-b2c0-e65becb0214d";
 const rpc = vi.fn();
 const cloud = vi.fn();
 vi.mock("@/lib/word-notes", () => import("../../lib/word-notes"));
 vi.mock("@/lib/server/ollama", () => import("../../lib/server/ollama"));
+vi.mock("../../lib/server/exam-vector", () => ({ vectorSearch: vi.fn() }));
 vi.mock("@/lib/server/supabase", () => ({
-  identity: async () => ({ user: { id: owner }, db: { rpc } }),
+  identity: async () => ({ user: { id: owner }, db: { rpc, token: "db-only" } }),
   validOrigin: () => true,
   json: (data: unknown, status = 200) => Response.json(data, { status }),
 }));
@@ -35,6 +38,7 @@ function setup() {
   vi.stubEnv("OLLAMA_API_KEY", "test-only");
   vi.stubEnv("OLLAMA_MODEL", "");
   vi.stubGlobal("fetch", cloud);
+  vi.mocked(vectorSearch).mockResolvedValue([]);
   rpc.mockResolvedValue({ data: true, error: null });
 }
 afterEach(() => {
@@ -51,7 +55,12 @@ function replyWith(value: unknown) {
   );
 }
 
-test("one reservation covers generation with retrieved notes and a fresh review without account data", async () => {
+function modelInput(call: number) {
+  const body = JSON.parse(cloud.mock.calls[call][1].body);
+  return JSON.parse(body.messages[1].content);
+}
+
+test("unavailable vectors retain lexical notes and a fresh review without account data", async () => {
   setup();
   replyWith(example);
   replyWith(example);
@@ -113,6 +122,71 @@ test("one reservation covers generation with retrieved notes and a fresh review 
   }
 });
 
+test("one reservation covers semantic retrieval, reranking, generation and review", async () => {
+  setup();
+  const input = { word: "adhere to", meaningKo: "" };
+  const final = { ...example, exampleEn: "All visitors must adhere to the city park rules." };
+  const ids = examDocuments.map((doc) => doc.id);
+  vi.mocked(vectorSearch).mockResolvedValueOnce([ids[0], ids[69], ...ids.slice(1, 8)]);
+  replyWith({ id: 1 });
+  replyWith(final);
+  replyWith(final);
+  const response = await send(input);
+  const reference = "2026 지방직 D형 10번 · 이메일";
+  expect(await response.json()).toMatchObject({
+    ...final,
+    review: { styleOnly: false, references: [reference] },
+  });
+  expect(vectorSearch).toHaveBeenCalledWith({ rpc, token: "db-only" }, "adhere to", ids, cloud.mock.calls[0][1].signal);
+  expect(rpc.mock.calls).toEqual([["reserve_voca_example"]]);
+  expect(cloud).toHaveBeenCalledTimes(3);
+  const payloads = cloud.mock.calls.map((_, i) => modelInput(i));
+  expect(payloads[0].candidates).toHaveLength(4);
+  expect(payloads[0].candidates[1].clue).toContain("도서관");
+  expect(payloads[1].context.notes).toEqual([{ reference, clue: expect.stringContaining("도서관") }]);
+  expect(payloads[2]).toEqual({ ...input, draft: final });
+  expect(JSON.stringify(payloads)).not.toContain(owner);
+  expect(JSON.stringify(payloads)).not.toContain("test-only");
+  expect(JSON.stringify(payloads)).not.toContain("db-only");
+  expect(JSON.stringify(payloads)).not.toContain(ids[69]);
+});
+
+test("the Korean sense enters both search channels and only the selected clue reaches generation", async () => {
+  setup();
+  const input = { word: "address", meaningKo: "주소" };
+  const final = {
+    meaningKo: input.meaningKo,
+    exampleEn: "Please provide your mailing address to receive the printed notice.",
+    translationKo: "인쇄된 안내문을 받으려면 우편 주소를 알려 주세요.",
+  };
+  const ids = examDocuments.map((doc) => doc.id);
+  vi.mocked(vectorSearch).mockResolvedValueOnce([ids[0], ids[26]]);
+  replyWith({ id: 0 });
+  replyWith(final);
+  replyWith(final);
+  expect((await (await send(input)).json()).review.references).toEqual(["2025 지방직 B형 7번 · 내용 일치"]);
+  expect(vi.mocked(vectorSearch).mock.calls[0][1]).toBe("address 주소");
+  expect(modelInput(0).candidates[0].clue).toContain("우편");
+  expect(modelInput(0).candidates).toContainEqual(expect.objectContaining({ clue: expect.stringContaining("시의회") }));
+  expect(modelInput(1).context.notes).toHaveLength(1);
+  expect(modelInput(1).context.notes[0].clue).toContain("우편");
+});
+
+test("reranking can reject all neighbors and cannot supply a reference or an unlisted ID", async () => {
+  setup();
+  vi.mocked(vectorSearch).mockResolvedValue([examDocuments[0].id]);
+  replyWith({ id: null });
+  replyWith(example);
+  replyWith(example);
+  expect((await (await send()).json()).review.styleOnly).toBe(true);
+  expect(modelInput(1).context.styleOnly).toBe(true);
+  replyWith({ id: 99 });
+  expect(await (await send()).json()).toEqual({ error: "invalid_example" });
+  replyWith({ id: 0, reference: "invented" });
+  expect((await send()).status).toBe(502);
+  expect(cloud).toHaveBeenCalledTimes(5);
+});
+
 test.each([
   {
     word: "charge",
@@ -165,6 +239,7 @@ test("no paid calls with invalid requests, missing keys or unavailable quota", a
   rpc.mockResolvedValueOnce({ error: {} });
   expect((await send()).status).toBe(503);
   expect(cloud).not.toHaveBeenCalled();
+  expect(vectorSearch).not.toHaveBeenCalled();
 });
 
 test("rejects malformed drafts and never retries on failure", async () => {
