@@ -30,6 +30,7 @@ export type CacheScope = {
   id: string;
   key: CryptoKey;
   version: string;
+  contentVersion: string;
   history?: { ids: string[]; count: number; cursor: string };
 };
 
@@ -37,6 +38,7 @@ export async function cacheScope(
   owner: string,
   book: string,
   secret: string,
+  contentVersion: string,
 ): Promise<CacheScope | null> {
   try {
     const bytes = Uint8Array.from(secret.match(/../g)!, (x) => parseInt(x, 16));
@@ -48,7 +50,7 @@ export async function cacheScope(
       new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
       (n) => n.toString(16).padStart(2, "0"),
     ).join("");
-    return { id: owner + "/" + book, key, version };
+    return { id: owner + "/" + book, key, version, contentVersion };
   } catch {
     return null;
   }
@@ -125,7 +127,9 @@ export async function cachedBook(scope: CacheScope | null, book: string) {
   try {
     const [stored] = await read(scope, ["book"]);
     if (!stored) return null;
-    const dataset = personalBook.parse(await unseal(scope, "book", stored));
+    const data = await unseal(scope, "book", stored);
+    if (data.contentVersion !== scope.contentVersion) return null;
+    const dataset = personalBook.parse(data.dataset);
     return (await bookKey(dataset)) === book ? dataset : null;
   } catch {
     return null;
@@ -135,7 +139,8 @@ export async function cachedBook(scope: CacheScope | null, book: string) {
 export async function cacheBook(scope: CacheScope | null, dataset: Dataset) {
   if (!scope) return;
   try {
-    await write(scope, [["book", await seal(scope, "book", dataset)]]);
+    const book = { contentVersion: scope.contentVersion, dataset };
+    await write(scope, [["book", await seal(scope, "book", book)]]);
   } catch {
     /* download again on the next cache miss */
   }

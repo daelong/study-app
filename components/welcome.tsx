@@ -1,6 +1,6 @@
 import { GoogleButton } from "./google-button";
 import { useRef } from "react";
-import { FileUp, CirclePlay, LockKeyhole, LoaderCircle } from "lucide-react";
+import { CirclePlay, LockKeyhole } from "lucide-react";
 
 function Illustration() {
   return (
@@ -170,16 +170,12 @@ export function FileButton({
 }
 export function Welcome({
   accountEmail,
-  admin,
   login,
   busy,
-  importData,
   sample,
 }: {
   busy: boolean;
-  admin: boolean;
   login: () => void;
-  importData: (file: File) => void;
   accountEmail?: string;
   sample: () => void;
 }) {
@@ -191,25 +187,10 @@ export function Welcome({
           <h1>9급 공무원 영어</h1>
           {accountEmail ? (
             <>
-              <p className="intro-copy">
-                {admin
-                  ? "모든 회원이 공부할 3,000단어를 등록하세요."
-                  : "관리자가 첫 단어장을 준비하고 있어요."}
-              </p>
-              {admin ? (
-                <FileButton busy={busy} onFile={importData}>
-                  {busy ? (
-                    <LoaderCircle className="animate-spin" />
-                  ) : (
-                    <FileUp />
-                  )}{" "}
-                  JSON 파일로 등록하기
-                </FileButton>
-              ) : (
-                <button className="secondary" onClick={() => location.reload()}>
-                  다시 확인하기
-                </button>
-              )}
+              <p className="intro-copy">단어장을 불러올 수 없어요.</p>
+              <button className="secondary" onClick={() => location.reload()}>
+                다시 확인하기
+              </button>
             </>
           ) : (
             <>

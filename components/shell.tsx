@@ -15,22 +15,14 @@ import {
   LoaderCircle,
   TriangleAlert,
 } from "lucide-react";
-import {
-  datasetSchema,
-  type Dataset,
-  type Mode,
-} from "@/lib/schema";
+import type { Dataset, Mode } from "@/lib/schema";
 import { Conflict, uid } from "@/lib/db";
-import { sameBook } from "@/lib/books";
 import {
   emptyLibrary,
   openLibrary,
   saveLibrary,
   refresh,
   syncBooks,
-  AdminRequired,
-  BookConflict,
-  BookTooLarge,
   type LibraryChange,
   SessionChanged,
   TooLarge,
@@ -230,15 +222,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
           }
         } else if (error instanceof SessionChanged) {
           location.reload();
-        } else if (error instanceof AdminRequired) {
-          notice("관리자만 공용 단어장을 등록할 수 있어요.");
-          sync.adopt({ ...library, admin: false });
-        } else if (error instanceof BookConflict) {
-          notice(
-            "같은 식별자로 등록한 단어장과 내용이 달라요. 기존 단어장과 진도는 유지했어요.",
-          );
-        } else if (error instanceof BookTooLarge) {
-          notice("등록할 단어장이 너무 커요. 4MB 이하의 JSON을 선택해 주세요.");
         } else if (error instanceof TooLarge) {
           notice(
             "백업이 너무 커서 복원할 수 없어요. 4MB 이하 파일을 선택해 주세요.",
@@ -281,7 +264,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
         ) {
           if (
             updated.book !== book ||
-            updated.scope?.version !== library.scope?.version
+            updated.scope?.version !== library.scope?.version ||
+            updated.scope?.contentVersion !== library.scope?.contentVersion
           ) {
             lock.current = true;
             try {
@@ -346,56 +330,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
     if (await save({ kind: "activate", dataset: data, theme: selectedTheme })) {
       setColor(selectedTheme);
       router.replace("/");
-      notice(
-        user && data && data.datasetId !== "sample"
-          ? "9급 공무원 과정에 단어장을 등록했어요."
-          : "",
-      );
+      notice("");
     }
   }
-  const importData = async (file: File) => {
-    if (lock.current || !library.admin) return;
-    setBusy(true);
-    try {
-      if (
-        file.size > 32 * 1024 * 1024 ||
-        !file.name.toLowerCase().endsWith(".json")
-      )
-        throw new Error();
-      const raw = JSON.parse(await file.text());
-      if (raw?.schemaVersion !== 1) {
-        notice(
-          "지원하지 않는 파일 버전이에요. 변환기로 버전 1 파일을 만들어 주세요.",
-        );
-        return;
-      }
-      const parsed = datasetSchema.safeParse(raw);
-      if (
-        !parsed.success ||
-        parsed.data.datasetId === "sample" ||
-        (user && parsed.data.title.length > 300)
-      ) {
-        notice(
-          "단어장 형식이 맞지 않아요. 150 DAY, 3,000개가 검증된 JSON을 선택해 주세요.",
-        );
-        return;
-      }
-      if (
-        (!dataset || !sameBook(dataset, parsed.data)) &&
-        !confirm(
-          `‘${parsed.data.title}’을 9급 공무원 과정에 등록할까요? 모든 로그인 회원에게 적용됩니다. 판본이 바뀌면 새 진도로 시작하며 이전 판본의 기록은 보관돼요.`,
-        )
-      )
-        return;
-      await activate(parsed.data);
-    } catch {
-      notice(
-        "파일을 읽지 못했어요. 변환한 voca3000.json 파일을 선택해 주세요.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
   function bookmark(id: string) {
     const list = profile.bookmarks;
     const marked = !list.includes(id);
@@ -440,7 +377,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                       key={url}
                       href={url}
                       prefetch={practice ? false : undefined}
-                      aria-current={path === url ? "page" : undefined}
+                      aria-current={path === url || path.startsWith(url + "/") ? "page" : undefined}
                     >
                       <Icon size={22} />
                       {name}
@@ -508,10 +445,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
       ) : !dataset ? (
         <Welcome
           accountEmail={user?.email}
-          admin={library.admin}
           login={() => auth("google")}
           busy={busy}
-          importData={importData}
           sample={() => activate(demo)}
         />
       ) : (
@@ -535,7 +470,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
             start,
             bookmark,
             notice,
-            importData,
             leave: () => activate(null),
           }}
         >

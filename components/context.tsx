@@ -17,7 +17,6 @@ export type AppState = Omit<Snapshot, "dataset"> & {
   bookmark: (id: string) => void;
   notice: (message: string) => void;
   leave: () => void;
-  importData: (file: File) => void;
 };
 export const App = createContext<AppState | null>(null);
 export function useApp() {

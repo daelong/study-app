@@ -1,0 +1,34 @@
+import type sample from "./sample.json";
+
+type Lesson = Omit<typeof sample, "questions">;
+
+export function RuleExample({ lesson, explanation }: { lesson: Lesson; explanation?: string }) {
+  const [before, focus, after] = lesson.example.split(/\[([^\]]+)\]/);
+  return (
+    <>
+      <p>{lesson.rule}</p>
+      <div className="example-pair">
+        <p lang="en" className="grammar-example">{before}<mark>{focus}</mark>{after}</p>
+        <p className="muted">{lesson.exampleKo}</p>
+        {explanation && <p className="example-note">{explanation}</p>}
+      </div>
+    </>
+  );
+}
+
+export function SentenceAnalysis({ lesson }: { lesson: Lesson }) {
+  return (
+    <>
+      <div className="syntax">
+        {lesson.parts.map(({ role, text }, i) => (
+          <span key={i} data-role={role}>
+            <span lang="en">{text}</span>
+            <small>{role}</small>
+          </span>
+        ))}
+      </div>
+      <p>{lesson.translation}</p>
+      <p className="muted">{lesson.note}</p>
+    </>
+  );
+}

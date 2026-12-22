@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import lessons from "../../app/reading/passages.json";
+import groups from "../../app/reading/passages.json";
 import sample from "../../app/reading/sample.json";
 import { demo } from "../../lib/demo";
 import grade9 from "../../lib/grade9-order.json";
@@ -8,10 +8,11 @@ import { emptyProfile } from "../../lib/schema";
 import { cloudRecord } from "../../lib/cloud-schema";
 import { readBackup } from "../../lib/engine";
 
-test("each DAY has its own translated passage and two four-choice questions", () => {
-  expect(lessons.map((item) => item.day)).toEqual(
+test("each group starts with its own translated passage and two four-choice questions", () => {
+  expect(groups.map((item) => item.day)).toEqual(
     Array.from({ length: 150 }, (_, i) => i + 1),
   );
+  const lessons = groups.map((item) => item.passages[0]);
   expect(new Set(lessons.map((item) => item.passage)).size).toBe(150);
   for (const item of [...lessons, sample]) {
     expect(item.passage.trim().split(/\s+/).length).toBeGreaterThanOrEqual(70);

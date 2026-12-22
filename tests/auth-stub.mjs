@@ -1,8 +1,12 @@
 // Test-only HTTP double for the external OAuth redirect, Auth and PostgREST.
 // Uses the real SSR SDK, Next handlers, cookies and PKCE challenge.
 import { createServer } from "node:http";
-import { isDeepStrictEqual } from "node:util";
+import { readFileSync } from "node:fs";
 import { randomUUID, createHash, randomBytes } from "node:crypto";
+
+const courseKey = JSON.parse(
+  readFileSync(new URL("../lib/grade9-order.json", import.meta.url), "utf8"),
+).bookKey;
 
 const account = {
   id: randomUUID(),
@@ -81,8 +85,7 @@ createServer(async (req, res) => {
   // Each test gets its own isolated instance of the single grade 9 course.
   if (!libraries.has(course))
     libraries.set(course, {
-      books: new Map(),
-      active: null,
+      active: courseKey,
       learners: new Map(),
     });
   const library = libraries.get(course),
@@ -95,7 +98,6 @@ createServer(async (req, res) => {
     });
   const learner = library.learners.get(user.id);
   const { records, secrets } = learner;
-  const { books } = library;
   const catalog = () => {
     const active = library.active;
     if (active && !secrets.has(active))
@@ -104,22 +106,12 @@ createServer(async (req, res) => {
       admin,
       course: "grade9",
       active,
-      title: books.get(active)?.title ?? null,
       secret: secrets.get(active) ?? null,
       revision: records.get(active)?.revision ?? null,
     };
   };
-  if (pathname === "/rest/v1/rpc/voca_course_book")
-    return key && key === library.active
-      ? send({ ...catalog(), dataset: books.get(key) })
-      : send({ code: "PT404" }, 404);
   if (pathname === "/rest/v1/rpc/voca_catalog") {
-    if (!key && !body.p_dataset) return send(catalog());
-    if (!admin) return send({ code: "42501" }, 403);
-    if (books.has(key) && !isDeepStrictEqual(books.get(key), body.p_dataset))
-      return send({ code: "PT409" }, 409);
-    books.set(key, body.p_dataset);
-    library.active = key;
+    if (Object.keys(body).length) return send({ code: "PT400" }, 400);
     return send(catalog());
   }
   if (key !== library.active) return send({ code: "PT409" }, 409);
@@ -145,7 +137,6 @@ createServer(async (req, res) => {
   const word = pathname === "/rest/v1/rpc/commit_voca_word";
   const preferences = pathname === "/rest/v1/rpc/commit_voca_settings";
   if (practice || word || preferences || pathname === "/rest/v1/rpc/commit_voca_study") {
-    if (!books.has(key)) return send({ code: "23503" }, 409);
     if ((existing?.revision ?? null) !== body.p_expected)
       return send({ code: "PT409" }, 409);
     const revision = randomUUID();

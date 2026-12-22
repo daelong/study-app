@@ -1,19 +1,29 @@
 import { expect, test } from "vitest";
+import { grammarQuestions } from "../../app/grammar/bank";
+import { chapters, practiceStart } from "../../app/grammar/concepts/catalog";
+import explanations from "../../app/grammar/concepts/explanations.json";
 import lessons from "../../app/grammar/lessons.json";
+import questions from "../../app/grammar/questions.json";
 import sample from "../../app/grammar/sample.json";
 import passages from "../../app/reading/passages.json";
 import samplePassage from "../../app/reading/sample.json";
-import { updateReviewIds } from "../../lib/practice";
+import { positionOf, updateReviewIds } from "../../lib/practice";
 import { emptyProfile } from "../../lib/schema";
 import { cloudRecord } from "../../lib/cloud-schema";
 import { readBackup } from "../../lib/engine";
 
+test("grammar JSON has 3,000 questions in the saved practice order", () => {
+  expect(questions.map((item) => item.number)).toEqual(Array.from({ length: 3000 }, (_, i) => i + 1));
+});
+
 test("grammar has 150 DAYs with examples, annotated reading excerpts and 750 unique items", () => {
   expect(lessons).toHaveLength(150);
   const sentences = new Set<string>();
-  for (const item of [...lessons, sample]) {
-    const reading = item === sample ? samplePassage : passages[item.day - 1];
-    expect(item.day).toBe(reading.day);
+  const linked = lessons.map((item) => grammarQuestions(item.day, false)[0].lesson!);
+  for (const item of [...linked, sample]) {
+    const group = passages[item.day - 1];
+    const reading = item === sample ? samplePassage : group.passages[0];
+    expect(item.day).toBe(item === sample ? samplePassage.day : group.day);
     expect(item.example).toMatch(/^[^\[\]]*\[[^\[\]]+\][^\[\]]*$/);
     expect(item.exampleKo).toMatch(/[가-힣]/);
     expect(reading.passage).toContain(item.parts.map((part) => part.text).join(" "));
@@ -33,12 +43,35 @@ test("grammar has 150 DAYs with examples, annotated reading excerpts and 750 uni
     });
   }
   expect(sentences.size).toBe(755);
-  expect(lessons.flatMap((day) => day.questions.map((q) => q.id)))
+  expect(linked.flatMap((day) => day.questions.map((q) => q.id)))
     .toEqual(Array.from({ length: 750 }, (_, i) => i + 1));
 });
 
+test("each concept explanation discusses the highlighted words in its example", () => {
+  expect(explanations).toHaveLength(lessons.length);
+  for (const [i, lesson] of lessons.entries()) {
+    const focus = lesson.example.split(/[\[\]]/)[1].toLowerCase().match(/[a-z]+/g)!;
+    const words = explanations[i].toLowerCase().match(/[a-z]+/g);
+    expect(focus.some((word) => words?.includes(word)), lesson.title).toBe(true);
+  }
+});
+
+test("concept chapters cover every lesson once and link to its five practice questions", () => {
+  const days = chapters.flatMap(({ start, end }) =>
+    Array.from({ length: end - start + 1 }, (_, i) => start + i),
+  );
+  expect(days).toEqual(lessons.map((lesson) => lesson.day));
+  for (const lesson of lessons) {
+    const number = practiceStart(lesson.day);
+    const { day, index } = positionOf(number);
+    const items = grammarQuestions(day, false).slice(index, index + 5);
+    expect(items.map((q) => q.prompt)).toEqual(questions.slice(number - 1, number + 4).map((q) => q.prompt));
+    expect(items.every((q) => q.lesson?.day === lesson.day)).toBe(true);
+  }
+});
+
 test("review keeps other days, drops correct retries and rotates mistakes without duplicates", () => {
-  const [a, b] = lessons[0].questions;
+  const [a, b] = grammarQuestions(1, false)[0].lesson!.questions;
   const misses = updateReviewIds([750, a.id], [a, b], [(a.answer + 1) % 4, (b.answer + 1) % 4]);
   expect(misses).toEqual([750, a.id, b.id]);
   expect(updateReviewIds(misses, [a], [(a.answer + 1) % 4])).toEqual([750, b.id, a.id]);

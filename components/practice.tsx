@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, NotebookPen, RotateCcw } from "lucide-react";
+import { BookOpen, ChevronLeft, ChevronRight, NotebookPen, RotateCcw } from "lucide-react";
 import {
   daySize, nextUnanswered, positionOf, questionCount, questionPosition, recordAnswer,
   type Question, type Subject,
@@ -180,6 +180,12 @@ export function Practice<Q extends Question & { part?: number; parts?: number }>
   return (
     <main className={`page reading ${subject === "grammar" ? "grammar" : paired ? "paired" : ""} space-y-4`}>
       {header}
+      {subject === "grammar" && review === null && (
+        <Link href={`/grammar/concepts?lesson=${day}`} className="row panel compact" prefetch={false}>
+          <span className="inline accent"><BookOpen size={19} />개념 공부</span>
+          <ChevronRight size={18} className="muted" />
+        </Link>
+      )}
       {review !== null ? (
         <p className="muted">남은 오답 {pending.length}개 · 다시 맞히면 목록에서 빠져요.</p>
       ) : (

@@ -1,0 +1,159 @@
+.concept-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+.concepts .heading a,
+.contents-panel summary,
+.concept-index a,
+.lesson-pager a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 7px;
+}
+.contents-panel {
+  padding: 6px 16px;
+}
+.contents-panel > summary {
+  justify-content: flex-start;
+  font-weight: 700;
+}
+.contents-panel > summary .muted {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 500;
+}
+.contents-panel .search {
+  background: var(--fill);
+  margin-block: 6px 10px;
+  padding-inline: 12px 0;
+  border-radius: 10px;
+}
+.contents-panel .search input {
+  min-height: 44px;
+  font-size: 16px;
+}
+.concept-index {
+  position: relative;
+  overflow-y: auto;
+  max-height: 48dvh;
+  padding: 4px;
+  margin-inline: -4px;
+  font-size: 15px;
+}
+.concept-index details + details {
+  border-top: 1px solid var(--line);
+}
+.concept-index summary {
+  justify-content: space-between;
+  font-weight: 660;
+}
+.concept-index summary svg {
+  color: var(--sub);
+}
+.concept-index a {
+  color: var(--sub);
+  padding: 8px;
+  border-radius: 9px;
+  line-height: 1.4;
+}
+.concept-index a span {
+  flex: 0 0 27px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.concept-index a:hover {
+  background: var(--fill);
+}
+.concept-index a[aria-current] {
+  background: var(--mint);
+  color: var(--accent);
+  font-weight: 700;
+}
+.concept-index p {
+  padding-block: 8px 18px;
+}
+.lesson-position {
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.lesson-position .muted {
+  flex: none;
+}
+.concepts .concept h2 {
+  font-size: clamp(22px, 3vw, 26px);
+  line-height: 1.35;
+  margin: 10px 0 14px;
+}
+.concepts .example-pair {
+  margin-top: 20px;
+  border-left: 3px solid var(--accent);
+  padding: 14px 16px;
+  background: var(--fill);
+  border-radius: 0 12px 12px 0;
+}
+.concepts .concept .grammar-example {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.5;
+  word-break: normal;
+}
+.concepts .grammar-example mark {
+  padding: 1px 3px;
+  border-radius: 4px;
+}
+.concepts .concept .example-note {
+  border-top: 1px solid var(--border);
+  margin-top: 14px;
+  padding-top: 14px;
+}
+.extra-syntax {
+  margin-top: 14px;
+}
+.extra-syntax summary {
+  justify-content: space-between;
+  font-weight: 650;
+  color: var(--accent);
+  text-align: left;
+}
+.concepts .concept .primary,
+.concepts .concept .trial-limit {
+  margin-top: 24px;
+}
+.concepts .trial-limit {
+  font-size: 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.lesson-pager {
+  margin-top: 10px;
+  font-weight: 600;
+}
+.lesson-pager .next-concept {
+  margin-left: auto;
+  color: var(--accent);
+}
+@media (min-width: 900px) {
+  .page.concepts {
+    width: min(100%, 1040px);
+  }
+  .concept-layout {
+    grid-template-columns: 310px minmax(0, 1fr);
+    gap: 24px;
+  }
+  .contents-panel {
+    position: sticky;
+    top: 16px;
+    padding-top: 12px;
+  }
+  .concept-index {
+    max-height: min(60dvh, 620px);
+  }
+  .concepts .concept {
+    padding: 28px;
+  }
+}

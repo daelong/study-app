@@ -7,7 +7,7 @@ import {
   type Change,
 } from "./db";
 import { projectHistory, tally, schedule } from "./engine";
-import { emptyProfile, type Dataset, type Profile } from "./schema";
+import { emptyProfile, type Profile } from "./schema";
 import {
   cloudRecord,
   commitSchema,
@@ -16,7 +16,6 @@ import {
 } from "./cloud-schema";
 import {
   bookKey,
-  bookLimit,
   personalBook,
   sameBook,
   shelfSchema,
@@ -55,9 +54,6 @@ export const emptyLibrary: Library = {
 };
 export class SessionChanged extends Error {}
 export class TooLarge extends Error {}
-export class AdminRequired extends Error {}
-export class BookConflict extends Error {}
-export class BookTooLarge extends Error {}
 export const mutationHeaders = {
   "Content-Type": "application/json",
   "X-Voca-Request": "1",
@@ -73,13 +69,14 @@ async function account(): Promise<Access & { catalog?: unknown }> {
   return res.json();
 }
 
-async function payload(owner: string, key: string, secret: string) {
+async function payload(owner: string, key: string, secret: string, contentVersion: string) {
   const res = await fetch("/api/books?key=" + key, { cache: "no-store" });
   if (res.status === 401) throw new SessionChanged();
   if (!res.ok) throw new Error("Book unavailable");
   const data = await res.json();
   if (data.owner !== owner) throw new SessionChanged();
-  if (data.secret !== secret) throw new Conflict();
+  if (data.secret !== secret || data.contentVersion !== contentVersion)
+    throw new Conflict();
   return personalBook.parse(data.dataset);
 }
 
@@ -160,57 +157,37 @@ export async function refresh(
 
 export async function syncBooks(
   library: Library,
-  selection?: { dataset: Dataset },
   supplied?: unknown,
 ): Promise<Library> {
   const { user, book, local } = library;
   if (!user) throw new SessionChanged();
   let catalog = supplied;
   if (!catalog) {
-    if (selection && !library.admin) throw new AdminRequired();
-    const body = selection && JSON.stringify({ ...selection, owner: user.id });
-    if (body && new TextEncoder().encode(body).length > bookLimit)
-      throw new BookTooLarge();
-    const res = await fetch(
-      "/api/books",
-      body
-        ? {
-            method: "POST",
-            headers: { ...catalogHeaders, ...mutationHeaders },
-            body,
-          }
-        : { cache: "no-store", headers: catalogHeaders },
-    );
+    const res = await fetch("/api/books", { cache: "no-store", headers: catalogHeaders });
     if (res.status === 401) throw new SessionChanged();
-    if (res.status === 403) throw new AdminRequired();
-    if (res.status === 409) throw new BookConflict();
-    if (res.status === 413) throw new BookTooLarge();
     if (!res.ok) throw new Error("Books unavailable");
     catalog = await res.json();
   }
   const shelf = shelfSchema.parse(catalog);
   if (shelf.owner !== user.id) throw new SessionChanged();
-  const { active, secret, revision, admin } = shelf;
-  if (!active) {
-    if (selection || book) throw new Error("Missing course");
-    return { ...library, admin };
-  }
-  if (!secret || !shelf.title) throw new Error("Invalid course");
-  const scope = await cacheScope(user.id, active, secret);
-  if (active === book && scope && scope.version === library.scope?.version) {
+  const { active, secret, revision, admin, contentVersion } = shelf;
+  const scope = await cacheScope(user.id, active, secret, contentVersion);
+  if (
+    active === book && scope &&
+    scope.version === library.scope?.version &&
+    scope.contentVersion === library.scope.contentVersion
+  ) {
     const current = { ...library, admin };
     return revision === (library.state.revision || null)
       ? current
       : refresh(current);
   }
 
-  const uploaded = selection?.dataset;
   const [stored, study] = await Promise.all([
-    uploaded ? null : cachedBook(scope, active),
+    cachedBook(scope, active),
     revision ? cachedStudy(scope) : null,
   ]);
-  const dataset =
-    uploaded ?? stored ?? (await payload(user.id, active, secret));
+  const dataset = stored ?? (await payload(user.id, active, secret, contentVersion));
   if ((await bookKey(dataset)) !== active) throw new Error("Wrong book");
   if (!stored) await cacheBook(scope, dataset);
   const matchingGuest =
@@ -250,7 +227,7 @@ export async function openLibrary() {
     const state = await load("demo").catch(() => initial);
     return { ...library, state };
   }
-  return syncBooks(library, undefined, catalog);
+  return syncBooks(library, catalog);
 }
 
 function studyWrite(change: Exclude<LibraryChange, { kind: "activate" }>, previous: Profile) {
@@ -292,14 +269,6 @@ export async function saveLibrary(
   signal?: AbortSignal,
 ): Promise<Library> {
   const { state, user, book } = library;
-  if (
-    change.kind === "activate" &&
-    change.dataset &&
-    change.dataset.datasetId !== "sample"
-  ) {
-    if (!user || !library.admin) throw new AdminRequired();
-    return syncBooks(library, { dataset: change.dataset });
-  }
   if (!user) return { ...library, state: await persist(state, change, "demo") };
   if (!book || change.kind === "activate") throw new SessionChanged();
   const write = studyWrite(change, state.profile);

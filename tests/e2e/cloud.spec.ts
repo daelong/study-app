@@ -1,9 +1,20 @@
-import { emptyProfile } from "../../lib/schema";
+import { emptyProfile, type Dataset } from "../../lib/schema";
 import { test, expect, type Page } from "@playwright/test";
-import { demo } from "../../lib/demo";
-import { randomBytes, randomUUID } from "node:crypto";
+import { studyOrder } from "../../lib/engine";
+import grade9 from "../../lib/grade9-order.json";
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { grammarQuestions } from "../../app/grammar/bank";
 import { readingQuestions } from "../../app/reading/bank";
+
+const source = readFileSync("lib/server/words.json", "utf8");
+const book: Dataset = JSON.parse(source);
+const contentVersion = createHash("sha256").update(source).digest("hex");
+const key = grade9.bookKey;
+const firstDay = studyOrder(book.words, key).slice(0, 20);
+const [first, second, third] = firstDay;
+
 test.use({
   viewport: { width: 360, height: 740 },
   isMobile: true,
@@ -24,56 +35,25 @@ const login = async (p: Page, id: string, course = id) => {
     { times: 1 },
   );
   await button(p, "로그인").click();
-  await expect(
-    p.getByRole("button", { name: "로그인", exact: true }),
-  ).toHaveCount(0);
+  await expect(p.locator(".current-book")).toContainText("9급 공무원 영어");
 };
-function makeBook(title: string) {
-  return {
-    ...demo,
-    title,
-    datasetId: "test",
-    sourceSha256: randomBytes(32).toString("hex"),
-    words: Array.from({ length: 3000 }, (_, i) => ({
-      ...demo.words[0],
-      day: Math.floor(i / 20) + 1,
-      id: String(i + 1).padStart(4, "0"),
-      sourcePage: 11,
-      supplementalPage: i < 60 ? 418 : null,
-      senses:
-        i < 60
-          ? [{ meaningKo: "테스트", exampleEn: "Test", translationKo: null }]
-          : [],
-    })),
-  };
-}
-const asFile = (data: ReturnType<typeof makeBook>) => ({
-  name: "test.json",
-  mimeType: "application/json",
-  buffer: Buffer.from(JSON.stringify(data)),
-});
-test("admin publishes once, learners auto-enroll with isolated progress, no upload or switch", async ({
+
+test("learners and admins automatically share a read-only course with separate progress", async ({
   page,
   browser,
   browserName,
 }) => {
-  const owner = randomUUID(),
-    member = randomUUID(),
-    data = makeBook("첫 교재");
+  const owner = randomUUID(), member = randomUUID();
   const headers = { "X-Voca-Request": "1", Origin: "http://127.0.0.1:3168" };
   const other = await browser.newPage({ baseURL: "http://127.0.0.1:3168" });
   await other.goto("/");
   await login(other, member, owner);
-  await expect(other.getByText(/관리자가 첫 단어장/)).toBeVisible();
+  await expect(other.locator(".big")).toContainText("0 / 20개");
   await expect(other.locator("input[type=file]")).toHaveCount(0);
   await page.goto("/");
   await login(page, owner);
-  await button(page, "JSON 파일로 등록하기").waitFor();
-  page.once("dialog", (d) => d.accept());
-  await page.locator("input[type=file]").setInputFiles(asFile(data));
+  await expect(page.locator("input[type=file]")).toHaveCount(0);
   await expect(page.locator(".big")).toContainText("0 / 20개");
-  await other.reload();
-  await expect(other.locator(".current-book")).toContainText("9급 공무원 영어");
   await button(other, "오늘 학습 시작").click();
   await button(other, "애매함").click();
   await expect(other.getByRole("progressbar")).toHaveAttribute(
@@ -88,42 +68,32 @@ test("admin publishes once, learners auto-enroll with isolated progress, no uplo
   await nav(other, "설정");
   await expect(button(other, "JSON 등록")).toHaveCount(0);
   await expect(button(other, "단어장 내보내기")).toHaveCount(0);
-  await expect(other.locator(".book-item")).toContainText(data.title);
+  await expect(other.locator(".book-item")).toContainText(book.title);
   if (process.env.CAPTURE)
     await other.screenshot({ path: "tmp/" + browserName + "learner.png" });
-  for (const body of [
-    { owner: member, dataset: data },
-    { owner: member, key: "0".repeat(64) },
-    { owner, dataset: data, admin: true },
-  ]) {
-    expect(
-      (
-        await other.request.post("/api/books", { headers, data: body })
-      ).status(),
-    ).toBe(403);
+  for (const [client, id] of [[page, owner], [other, member]] as const) {
+    const response = await client.request.post("/api/books", {
+      headers, data: { owner: id, key },
+    });
+    expect(response.status()).toBe(405);
   }
   const catalog = await (await other.request.get("/api/books")).json();
+  expect(catalog.owner).toBe(member);
   expect(catalog.admin).toBe(false);
+  expect(catalog.active).toBe(key);
+  expect(catalog.contentVersion).toBe(contentVersion);
+  expect("dataset" in catalog).toBe(false);
   expect(
     (await other.request.get("/api/books?key=" + "a".repeat(64))).status(),
   ).toBe(404);
   await page.reload();
   await expect(page.locator(".big")).toContainText("0 / 20개");
   await nav(page, "설정");
-  await expect(button(page, "JSON 등록")).toBeVisible();
-  page.once("dialog", (d) => d.accept());
-  await page
-    .locator("input[type=file]")
-    .first()
-    .setInputFiles(asFile(makeBook("두 번째 교재")));
-  await expect(page.locator(".big")).toBeVisible();
+  await expect(button(page, "JSON 등록")).toHaveCount(0);
+  await expect(button(page, "단어장 내보내기")).toBeVisible();
   await button(other, "단어장과 최신 기록 불러오기").click();
-  await expect(other.locator(".book-item")).toContainText("두 번째 교재");
   await nav(other, "홈");
-  await expect(other.locator(".big")).toContainText("0 / 20개");
-  expect(
-    (await other.request.get("/api/books?key=" + catalog.active)).status(),
-  ).toBe(404);
+  await expect(other.locator(".big")).toContainText("1 / 20개");
   await other.close();
 });
 test("conflicting devices cannot overwrite the newer revision", async ({
@@ -133,11 +103,6 @@ test("conflicting devices cannot overwrite the newer revision", async ({
   const owner = randomUUID();
   await page.goto("/");
   await login(page, owner);
-  await button(page, "JSON 파일로 등록하기").waitFor();
-  page.once("dialog", (d) => d.accept());
-  await page
-    .locator("input[type=file]")
-    .setInputFiles(asFile(makeBook("진도 충돌")));
   await nav(page, "설정");
   const other = await browser.newPage({ baseURL: "http://127.0.0.1:3168" });
   await other.goto("/");
@@ -158,55 +123,21 @@ test("conflicting devices cannot overwrite the newer revision", async ({
   await expect(page.locator(".big")).toContainText("1 / 20개");
   await other.close();
 });
-test("admin edition replacement, collision protection and reactivation", async ({
+test("only the authenticated course endpoint serves the source JSON and re-login retains progress", async ({
   page,
   browserName,
 }) => {
-  page.on("dialog", (d) => d.accept());
-  const owner = randomUUID(),
-    first = makeBook("나의 첫 단어장"),
-    second = makeBook("두 번째 단어장");
-  const file = async (data: ReturnType<typeof makeBook>) => {
-    const trigger = page.getByRole("button", {
-      name: /^JSON (등록|파일로 등록하기)$/,
-    });
-    await expect(trigger).toBeEnabled();
-    const [chooser] = await Promise.all([
-      page.waitForEvent("filechooser"),
-      trigger.click(),
-    ]);
-    await chooser.setFiles(asFile(data));
-  };
+  const owner = randomUUID();
+  for (const path of ["/words.json", "/lib/server/words.json"])
+    expect((await page.request.get(path)).status()).toBe(404);
   await page.goto("/");
   await login(page, owner);
-  await expect(button(page, "JSON 파일로 등록하기")).toBeVisible();
-  if (process.env.CAPTURE)
-    await page.screenshot({
-      path: "tmp/" + browserName + "register.png",
-      fullPage: true,
-    });
-  const headers = { "X-Voca-Request": "1", Origin: "http://127.0.0.1:3168" };
-  for (const [data, status] of [
-    [{ owner, dataset: demo }, 400],
-    [{ owner, dataset: { ...first, words: [] } }, 400],
-    [{ owner: randomUUID(), dataset: first }, 401],
-    [{ owner, key: "0".repeat(64) }, 400],
-  ] as const)
-    expect(
-      (await page.request.post("/api/books", { data, headers })).status(),
-    ).toBe(status);
-  await page.route(
-    "**/api/books",
-    (r) => r.fulfill({ status: 503, body: "{}" }),
-    { times: 1 },
-  );
-  await file(first);
-  await expect(page.getByRole("status")).toContainText(
-    "서버에 저장하지 못했어요",
-  );
-  await expect(button(page, "JSON 파일로 등록하기")).toBeVisible();
-  await file(first);
-  await expect(page.locator(".current-book")).toContainText("9급 공무원");
+  const response = await page.request.get("/api/books?key=" + key);
+  expect(response.status()).toBe(200);
+  expect(response.headers()["cache-control"]).toContain("no-store");
+  const payload = await response.json();
+  expect(payload.contentVersion).toBe(contentVersion);
+  expect(isDeepStrictEqual(payload.dataset, book)).toBe(true);
   await button(page, "오늘 학습 시작").click();
   await button(page, "즐겨찾기 추가").click();
   await expect(button(page, "즐겨찾기 해제")).toBeVisible();
@@ -221,20 +152,13 @@ test("admin edition replacement, collision protection and reactivation", async (
   );
   await nav(page, "홈");
   await nav(page, "설정");
-  await file(first);
-  await expect(page.locator(".big")).toContainText("1 / 20개");
-  await nav(page, "설정");
-  await file({ ...first, title: "다른 내용" });
-  await expect(page.getByRole("status")).toContainText("내용이 달라요");
-  await file(second);
-  await expect(page.locator(".big")).toContainText("0 / 20개");
-  await page.reload();
-  await expect(page.locator(".current-book")).toContainText("9급 공무원");
-  await nav(page, "설정");
   await expect(page.locator(".book-item")).toHaveCount(1);
-  await expect(page.locator(".book-item[aria-current=true]")).toContainText(
-    second.title,
-  );
+  await expect(page.locator(".book-item[aria-current=true]")).toContainText(book.title);
+  const pendingExport = page.waitForEvent("download");
+  await button(page, "단어장 내보내기").click();
+  const exported = await pendingExport;
+  expect(exported.suggestedFilename()).toBe("voca3000.json");
+  expect(isDeepStrictEqual(JSON.parse(readFileSync(await exported.path(), "utf8")), book)).toBe(true);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth - innerWidth,
@@ -242,9 +166,6 @@ test("admin edition replacement, collision protection and reactivation", async (
   ).toBeLessThanOrEqual(0);
   if (process.env.CAPTURE)
     await page.screenshot({ path: "tmp/" + browserName + "books.png" });
-  await file(first);
-  await expect(page.locator(".big")).toContainText("1 / 20개");
-  await nav(page, "설정");
   await button(page, "로그아웃").click();
   await expect(button(page, "Google로 로그인")).toBeVisible();
   await login(page, owner);
@@ -259,14 +180,7 @@ test("reject unauthorized access and foreign origin, handle canceled OAuth", asy
 }) => {
   expect((await request.get("/api/study")).status()).toBe(401);
   expect((await request.get("/api/books")).status()).toBe(401);
-  expect(
-    (
-      await request.post("/api/books", {
-        headers: { Origin: "https://example.test", "X-Voca-Request": "1" },
-        data: {},
-      })
-    ).status(),
-  ).toBe(403);
+  expect((await request.get("/api/books?key=" + key)).status()).toBe(401);
   expect(
     (
       await request.post("/api/account", {
@@ -333,10 +247,6 @@ test("encrypted private cache avoids repeated books and history, repairs damage 
   });
   await page.goto("/");
   await login(page, owner);
-  await button(page, "JSON 파일로 등록하기").waitFor();
-  const book = makeBook("캐시 테스트");
-  page.once("dialog", (d) => d.accept());
-  await page.locator("input[type=file]").setInputFiles(asFile(book));
   await button(page, "오늘 학습 시작").click();
   await button(page, "암기함").click();
   await expect(page.getByRole("progressbar")).toHaveAttribute(
@@ -357,7 +267,22 @@ test("encrypted private cache avoids repeated books and history, repairs damage 
   expect(requests).toEqual(["/api/account"]);
   const meta = await (await account).body();
   expect(meta.length).toBeLessThan(1024);
-  expect(meta.toString()).not.toMatch(/"words"|"events"|"dataset"|sketchbook/);
+  expect(/"words"|"events"|"dataset"/.test(meta.toString())).toBe(false);
+
+  // Corrected text has a new version but the same study history.
+  for (const url of ["**/api/account", "**/api/books?key=*"]) {
+    await page.route(url, async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      (json.catalog ?? json).contentVersion = "f".repeat(64);
+      await route.fulfill({ response, json });
+    }, { times: 1 });
+  }
+  requests.length = 0;
+  await page.reload();
+  await expect(page.locator(".big")).toContainText("1 / 20개");
+  expect(requests).toEqual(["/api/account", "/api/books"]);
+
   await cacheEntries(page, "corrupt");
   requests.length = 0;
   await page.reload();
@@ -400,13 +325,7 @@ test("practice commits one answer without a profile and rejects stale or invalid
   const owner = randomUUID();
   await page.goto("/");
   await login(page, owner);
-  await button(page, "JSON 파일로 등록하기").waitFor();
   const headers = { "X-Voca-Request": "1", Origin: "http://127.0.0.1:3168" };
-  const book = await page.request.post("/api/books", {
-    headers, data: { owner, dataset: makeBook("문항별 채점") },
-  });
-  expect(book.status()).toBe(200);
-  const { active: key } = await book.json();
   const answer = grammarQuestions(150, false)[19].answer;
   const first = {
     kind: "practice", owner, key, revision: null, subject: "grammar",
@@ -451,12 +370,7 @@ test("reading pair grades both choices in one revision and review keeps the orig
   const owner = randomUUID();
   await page.goto("/");
   await login(page, owner);
-  await button(page, "JSON 파일로 등록하기").waitFor();
   const headers = { "X-Voca-Request": "1", Origin: "http://127.0.0.1:3168" };
-  const book = await page.request.post("/api/books", {
-    headers, data: { owner, dataset: makeBook("공통 지문") },
-  });
-  const { active: key } = await book.json();
   const bank = readingQuestions(1, false);
   const pair = {
     kind: "practice", owner, key, revision: null, subject: "reading", number: 6,
@@ -486,13 +400,9 @@ test("remote deltas, profile only, paged replacement, restart in flight, reset",
   page,
   browser,
 }) => {
-  const owner = randomUUID(),
-    book = makeBook("동기화");
+  const owner = randomUUID();
   await page.goto("/");
   await login(page, owner);
-  await button(page, "JSON 파일로 등록하기").waitFor();
-  page.once("dialog", (d) => d.accept());
-  await page.locator("input[type=file]").setInputFiles(asFile(book));
   await button(page, "오늘 학습 시작").click();
   await button(page, "암기함").click();
   await expect(page.getByRole("progressbar")).toHaveAttribute(
@@ -530,7 +440,7 @@ test("remote deltas, profile only, paged replacement, restart in flight, reset",
   const delta = await reloadChange();
   expect(delta.replace).toBe(false);
   expect(delta.packed).toHaveLength(1);
-  expect(delta.packed[0][1]).toBe(2);
+  expect(delta.packed[0][1]).toBe(Number(second.id));
   await expect(page.locator(".big")).toContainText("2 / 20개");
   await nav(other, "홈");
   await nav(other, "설정");
@@ -541,13 +451,6 @@ test("remote deltas, profile only, paged replacement, restart in flight, reset",
   expect(profileOnly.cursor).toBe(delta.cursor);
   await expect(page.locator(".big")).toContainText("2 / 30개");
   const headers = { "X-Voca-Request": "1", Origin: "http://127.0.0.1:3168" };
-  const key = (
-    await (
-      await other.request.get("/api/books", {
-        headers: { "X-Voca-Catalog": "1" },
-      })
-    ).json()
-  ).active;
   const replace = async (revision: string, count: number) => {
     const events = Array.from({ length: count }, (_, i) => {
       const wordId = String(i + 1).padStart(4, "0"),
@@ -611,18 +514,14 @@ test("viewing translations does not write, consecutive grades stay enabled durin
   page,
 }) => {
   const owner = randomUUID();
-  const data = makeBook("카드 저장 테스트");
-  data.words[1].word = "second";
-  data.words[2].word = "third";
   await page.goto("/");
   await login(page, owner);
-  await button(page, "JSON 파일로 등록하기").waitFor();
-  page.once("dialog", (d) => d.accept());
-  await page.locator("input[type=file]").setInputFiles(asFile(data));
   await button(page, "오늘 학습 시작").click();
   const face = page.locator(".face");
   const word = page.locator(".word");
-  await expect(word).toHaveText(data.words[0].word);
+  const expectCard = (expected: string) =>
+    expect.poll(async () => (await word.textContent()) === expected).toBe(true);
+  await expectCard(first.word);
 
   const writes: string[] = [];
   let release!: () => void;
@@ -643,13 +542,13 @@ test("viewing translations does not write, consecutive grades stay enabled durin
   expect(writes).toEqual([]);
   try {
     await button(page, "애매함").tap();
-    await expect(word).toHaveText("second");
+    await expectCard(second.word);
     await expect(button(page, "암기함")).toBeEnabled();
     await expect(button(page, "애매함")).toBeEnabled();
     await expect(page.getByText("저장 중")).toHaveCount(0);
     await expect(page.locator(".answer")).toBeVisible();
     await button(page, "암기함").tap();
-    await expect(word).toHaveText("third");
+    await expectCard(third.word);
     await expect(page.locator(".shell")).toHaveAttribute(
       "data-pending-ratings",
       "2",
@@ -664,21 +563,21 @@ test("viewing translations does not write, consecutive grades stay enabled durin
     release();
   }
   await expect.poll(() => writes.length).toBeGreaterThanOrEqual(2);
-  await expect(word).toHaveText("third");
+  await expectCard(third.word);
   await expect(page.locator(".shell")).toHaveAttribute(
     "data-pending-ratings",
     "0",
   );
   await nav(page, "홈");
   await button(page, "이어하기").click();
-  await expect(word).toHaveText("third");
+  await expectCard(third.word);
   await button(page, "이전").tap();
-  await expect(word).toHaveText("second");
+  await expectCard(second.word);
   await button(page, "이전").tap();
-  await expect(word).toHaveText(data.words[0].word);
+  await expectCard(first.word);
   await button(page, "애매함").tap();
   await button(page, "암기함").tap();
-  await expect(word).toHaveText("third");
+  await expectCard(third.word);
   expect(writes).toEqual(["hard", "good", "good"]);
   await nav(page, "홈");
   await expect(page.locator(".big")).toContainText("2 / 20개");
@@ -686,10 +585,10 @@ test("viewing translations does not write, consecutive grades stay enabled durin
   await nav(page, "단어장");
   await button(page, "애매함").click();
   await expect(page.locator(".entry")).toHaveCount(1);
-  await expect(page.locator(".entry")).toContainText(data.words[0].word);
+  await expect.poll(async () => (await page.locator(".entry b").textContent()) === first.word).toBe(true);
   await nav(page, "복습");
   await button(page, "애매한 단어 1개").click();
-  await expect(word).toHaveText(data.words[0].word);
+  await expectCard(first.word);
   await button(page, "암기함").tap();
   await expect(page.getByText("애매한 단어 완료")).toBeVisible();
   await page.getByText("홈으로 가기").click();
@@ -703,11 +602,6 @@ async function beginQueueTest(page: Page) {
   await page.goto("/");
   const owner = randomUUID();
   await login(page, owner);
-  await button(page, "JSON 파일로 등록하기").waitFor();
-  page.once("dialog", (d) => d.accept());
-  await page
-    .locator("input[type=file]")
-    .setInputFiles(asFile(makeBook("연속 평가")));
   await button(page, "오늘 학습 시작").click();
   await expect(page.locator(".studycount b")).toHaveText("1");
   return owner;
@@ -741,26 +635,26 @@ test("word writes send only session, bookmark and rating changes", async ({ page
     if (w.kind !== "start") expect(w).not.toHaveProperty("queue");
   }
   expect(start).toMatchObject({ owner, mode: "new", revision: null });
-  expect(start.queue).toHaveLength(20);
-  expect(bookmark).toMatchObject({ wordId: "0001", marked: true });
+  expect(start.queue).toEqual(firstDay.map((word) => word.id));
+  expect(bookmark).toMatchObject({ wordId: first.id, marked: true });
   expect(rating).toMatchObject({
-    event: { wordId: "0001", sessionId: start.sessionId, rating: "hard" }, cursor: 1,
+    event: { wordId: first.id, sessionId: start.sessionId, rating: "hard" }, cursor: 1,
   });
-  expect(hard).toMatchObject({ mode: "hard", queue: ["0001"] });
+  expect(hard).toMatchObject({ mode: "hard", queue: [first.id] });
   expect(resume).toMatchObject({ mode: "new", sessionId: start.sessionId });
   const headers = { "X-Voca-Request": "1", Origin: "http://127.0.0.1:3168" };
   for (const data of [
-    { ...start, queue: ["0001", "0001"] }, { ...bookmark, wordId: "3001" },
+    { ...start, queue: [first.id, first.id] }, { ...bookmark, wordId: "3001" },
     { ...rating, discard: ["day"] }, { ...resume, profile: emptyProfile() },
   ]) expect((await page.request.put("/api/study", { headers, data })).status()).toBe(400);
   expect((await page.request.put("/api/study", { headers, data: start })).status()).toBe(409);
   const { state } = await (await page.request.get("/api/study?key=" + start.key)).json();
   expect(state.packed).toHaveLength(1);
   expect(state.profile).toMatchObject({
-    active: "new", bookmarks: ["0001"], settings: emptyProfile().settings,
+    active: "new", bookmarks: [first.id], settings: emptyProfile().settings,
     sessions: {
-      new: { id: start.sessionId, cursor: 1, ratedIds: ["0001"], queue: start.queue },
-      hard: { id: hard.sessionId, ratedIds: [], queue: ["0001"] },
+      new: { id: start.sessionId, cursor: 1, ratedIds: [first.id], queue: start.queue },
+      hard: { id: hard.sessionId, ratedIds: [], queue: [first.id] },
     },
   });
 });
@@ -792,7 +686,7 @@ test("settings, personal words and reset send only the changed fields", async ({
   expect(changed.profile.active).toBeNull();
   expect(changed.profile.sessions).not.toHaveProperty("new");
 
-  const note = { word: "diligent", meaningKo: "근면한", exampleEn: "She is diligent.", translationKo: "" };
+  const note = { word: "assiduous", meaningKo: "근면한", exampleEn: "She is assiduous.", translationKo: "" };
   await nav(page, "단어장");
   await page.getByRole("searchbox").fill(note.word);
   await button(page, "모르는 단어로 등록").click();
@@ -800,15 +694,15 @@ test("settings, personal words and reset send only the changed fields", async ({
   await dialog.getByLabel("뜻 선택").fill(note.meaningKo);
   await dialog.getByLabel("영어 예문 선택").fill(note.exampleEn);
   await button(page, "저장").click();
-  await button(page, "diligent 수정").click();
+  await button(page, "assiduous 수정").click();
   await button(page, "저장").click();
   await expect(dialog).toBeHidden();
-  await button(page, "diligent 수정").click();
+  await button(page, "assiduous 수정").click();
   await dialog.getByLabel("뜻 선택").fill("성실한");
   await button(page, "저장").click();
   await expect(page.locator(".note-card")).toContainText("성실한");
   const before = await read();
-  expect(before.profile.bookmarks).toEqual(["0001"]);
+  expect(before.profile.bookmarks).toEqual([first.id]);
   expect(before.packed).toHaveLength(1);
 
   await nav(page, "설정");
@@ -824,7 +718,7 @@ test("settings, personal words and reset send only the changed fields", async ({
   });
   await nav(page, "단어장");
   await button(page, "모르는 단어 1").click();
-  await button(page, "diligent 수정").click();
+  await button(page, "assiduous 수정").click();
   page.once("dialog", (d) => d.accept());
   await button(page, "단어 삭제").click();
   await expect(button(page, "모르는 단어 0")).toBeVisible();
@@ -894,7 +788,7 @@ test("all 20 grades, including the last, survive a failed network, reload and ca
   for (let i = 1; i <= 20; i++) {
     await expect(page.locator(".studycount b")).toHaveText(String(i));
     await button(page, i % 2 ? "애매함" : "암기함").tap();
-    expected.push(String(i).padStart(4, "0") + (i % 2 ? "hard" : "good"));
+    expected.push(firstDay[i - 1].id + (i % 2 ? "hard" : "good"));
   }
   await expect(page.getByText("신규 학습 완료")).toBeVisible();
   await expect(page.locator(".finish .hard strong")).toHaveText("10");
@@ -950,7 +844,7 @@ test("a lost acknowledgement cannot duplicate grades or drop the following grade
     "data-pending-ratings",
     "0",
   );
-  expect(ids).toEqual(["0001", "0001", "0002"]);
+  expect(ids).toEqual([first.id, first.id, second.id]);
   await cacheEntries(page, "clear");
   await page.goto("/");
   await expect(page.locator(".big")).toContainText("2 / 20개");
@@ -1061,18 +955,14 @@ test("AI examples require sign-in and an explicit request, then sync privately",
 }) => {
   const owner = randomUUID();
   const headers = { "X-Voca-Request": "1", Origin: "http://127.0.0.1:3168" };
-  const data = { owner, word: "diligent", meaningKo: "근면한" };
+  const data = { owner, word: "assiduous", meaningKo: "근면한" };
   await page.goto("/");
   expect(
     (await page.request.post("/api/examples", { headers, data })).status(),
   ).toBe(401);
   await login(page, owner);
-  page.once("dialog", (d) => d.accept());
-  await page
-    .locator("input[type=file]")
-    .setInputFiles(asFile(makeBook("개인 단어 테스트")));
   await nav(page, "단어장");
-  await page.getByRole("searchbox").fill("diligent");
+  await page.getByRole("searchbox").fill("assiduous");
   await button(page, "모르는 단어로 등록").click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("뜻 선택").fill("근면한");
@@ -1084,7 +974,7 @@ test("AI examples require sign-in and an explicit request, then sync privately",
     expect(r.request().postDataJSON()).toEqual(data);
     return r.fulfill({
       json: {
-        exampleEn: "A diligent clerk checked each form before the deadline.",
+        exampleEn: "An assiduous clerk checked each form before the deadline.",
         translationKo: "근면한 직원이 마감 전에 각 서류를 확인했다.",
         meaningKo: "성실한",
         review: {
@@ -1097,7 +987,7 @@ test("AI examples require sign-in and an explicit request, then sync privately",
   });
   await button(page, "AI 예문 생성").click();
   await expect(dialog.getByLabel("영어 예문 선택")).toHaveValue(
-    /diligent clerk/,
+    /assiduous clerk/,
   );
   await expect(dialog.getByLabel("뜻 선택")).toHaveValue("성실한");
   await expect(dialog.getByText(/AI 검수로 뜻·해석 수정 완료/)).toBeVisible();
@@ -1114,7 +1004,7 @@ test("AI examples require sign-in and an explicit request, then sync privately",
   await expect(page.locator(".note-card")).toContainText("성실한");
   await page.reload();
   await button(page, "모르는 단어 1").click();
-  await expect(page.locator(".note-card")).toContainText("diligent");
+  await expect(page.locator(".note-card")).toContainText("assiduous");
   expect(calls).toBe(1);
   const other = await browser.newPage({ baseURL: "http://127.0.0.1:3168" });
   await other.goto("/");

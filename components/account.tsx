@@ -1,7 +1,6 @@
 "use client";
 import {
   BookOpen,
-  Plus,
   CheckCircle2,
   CloudCheck,
   CloudUpload,
@@ -10,7 +9,6 @@ import {
 } from "lucide-react";
 import { GoogleButton } from "./google-button";
 import { useApp } from "./context";
-import { FileButton } from "./welcome";
 import { mutationHeaders, type Library } from "@/lib/cloud";
 import { clearCloudCache } from "@/lib/cloud-cache";
 import { useState } from "react";
@@ -68,9 +66,8 @@ export function AccountPanel() {
     waiting,
     save,
     notice,
-    importData,
   } = useApp();
-  const { user, local, book, admin, matchingGuest } = library;
+  const { user, local, book, matchingGuest } = library;
   const localData =
     local.events.length > 0 ||
     local.profile.bookmarks.length > 0 ||
@@ -134,15 +131,6 @@ export function AccountPanel() {
                 <BookOpen size={17} />
                 9급 공무원 영어
               </h3>
-              {admin && (
-                <FileButton
-                  onFile={importData}
-                  busy={busy}
-                  className="textbtn accent"
-                >
-                  <Plus size={16} /> JSON 등록
-                </FileButton>
-              )}
             </div>
             <div className="book-item" aria-current="true">
               <strong className="min-w-0 truncate">
@@ -153,9 +141,6 @@ export function AccountPanel() {
                 학습 중
               </span>
             </div>
-            {admin && (
-              <p>관리자 전용 · 등록한 단어장은 모든 회원에게 적용돼요.</p>
-            )}
           </div>
           {book && (
             <button disabled={busy} className="action" onClick={refreshCloud}>

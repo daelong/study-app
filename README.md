@@ -1,6 +1,6 @@
 # VOCA 3000
 
-9급 공무원 영어 한 과정을 제공하는 모바일 단어장입니다. Google로 로그인하면 관리자가 지정한 3,000단어가 자동으로 열립니다. 회원은 개인 진도와 즐겨찾기를 관리합니다. 로그인 전에는 별도 제작한 10개 카드로 체험할 수 있습니다.
+9급 공무원 영어 한 과정을 제공하는 모바일 단어장입니다. Google로 로그인하면 서버 JSON에 담긴 3,000단어가 자동으로 열립니다. 회원은 개인 진도와 즐겨찾기를 관리합니다. 로그인 전에는 별도 제작한 10개 카드로 체험할 수 있습니다.
 
 ## 바로 실행하기
 
@@ -13,13 +13,19 @@ npm run dev
 
 [로컬 앱](http://127.0.0.1:3000/)에서 Google로 로그인하고 **오늘 학습 시작**을 선택하세요. Next.js 16 App Router, React 19, TypeScript, Tailwind CSS 4, Pretendard, Lucide, Zod, IndexedDB와 idb를 사용합니다. 개발과 빌드는 Webpack으로 설정했습니다.
 
-## 9급 공무원 과정과 관리자
+## 9급 공무원 교재 관리
 
-- 로그인한 모든 회원에게 현재 판본 한 권이 제공됩니다. 기기별로 단어장 파일을 준비할 필요가 없습니다. 계정별 동기화에는 인터넷 연결이 필요합니다.
-- 등록 권한은 `voca_private.admins`에 명시한 Supabase Auth 사용자 ID로 확인합니다. 신규 인스턴스에서는 프로젝트 운영자가 Google 로그인을 마친 관리자의 ID를 확인한 후 SQL Editor에서 아래 명령으로 지정합니다. 첫 가입자에게 자동으로 권한을 부여하지 않습니다.
-- 첫 등록은 관리자 홈의 **JSON 파일로 등록하기**, 이후에는 **설정 → 계정 및 동기화 → JSON 등록**을 사용하세요. 파일 형식은 버전 1, 150 DAY에 각 20개, 보충 60개입니다. 요청 크기는 4,000,000바이트까지입니다. 배포 전 회원에게 제공할 수 있는 자료인지 확인하세요.
-- 등록 확인 후 모든 로그인 회원에게 새 판본이 적용됩니다. 기존 화면은 다시 열거나 다음 동기화 시 갱신됩니다. 이전 판본에는 더 이상 기록을 쓸 수 없습니다. 같은 식별자로 내용을 바꾸면 거부합니다. 다른 판본은 별도 진도로 시작하며 이전 판본과 진도는 보존합니다. 관리자에게는 이전 JSON을 다시 등록해 해당 판본으로 돌아갈 수 있는 권한이 있습니다.
-- 기존 개인 단어장은 자동 공개되지 않습니다. 이 프로젝트는 원본 파일과 대조해 확인한 등록자 한 명과 지정한 판본 한 권만 초기 설정했습니다. 비로그인 개인 단어장 등록은 종료했습니다. 기존 기기의 자료와 과정 판본이 일치하면 설정에서 이전 기기 진도를 복사할 수 있습니다.
+| 자료 | 편집할 JSON |
+|---|---|
+| 정식 단어 3,000개 | [lib/server/words.json](lib/server/words.json) |
+| 문법 3,000문제와 개념 150개 | [app/grammar/questions.json](app/grammar/questions.json), [app/grammar/lessons.json](app/grammar/lessons.json) |
+| 독해 지문 2,550개와 3,000문제 | [app/reading/passages.json](app/reading/passages.json) |
+| 체험 단어 10개와 체험판 전용 문항 | [lib/demo.json](lib/demo.json), [app/grammar/sample.json](app/grammar/sample.json), [app/reading/sample.json](app/reading/sample.json) |
+
+- 정식 단어 원본은 Git과 Vercel의 서버에 포함합니다. 저장소에 접근할 수 있는 사람은 원문을 읽을 수 있습니다. 앱에서는 로그인한 회원만 내려받습니다. 문법·독해 교재와 체험 자료는 기존처럼 브라우저에서 불러옵니다.
+- 단어 뜻이나 예문을 교정할 때는 `schemaVersion`, `datasetId`, `sourceSha256`과 단어 번호를 유지하고 파일을 수정해 다시 배포합니다. 단어는 150 DAY에 각 20개, 보충 60개입니다. 파일 내용의 해시가 바뀌면 다음 접속 또는 수동 동기화 때 단어 캐시만 갱신합니다. 진도를 연결하는 판본 키가 `lib/grade9-order.json` 또는 DB의 활성 키와 다르면 로드를 중단합니다.
+- 문법과 독해는 각 묶음의 순서대로 문제 번호와 저장된 답을 연결합니다. 기존 문제와 보기 순서를 유지하세요. 독해의 한 지문에 속한 1~2개 문제는 같은 `questions` 배열에 넣습니다. 정답 `answer`는 첫 보기가 0입니다.
+- 공용 교재는 파일에서 관리합니다. 관리자에게는 설정에서 단어장을 내보내는 기능이 있습니다. 권한은 `voca_private.admins`에 등록된 Supabase Auth 사용자 ID로 확인합니다. 필요할 때 Google 로그인을 마친 운영자 ID를 아래 SQL로 등록합니다. 기존 기기의 자료와 과정 판본이 일치하면 설정에서 이전 기기 진도를 복사할 수 있습니다.
 
 ```sql
 -- 실제 관리자의 UUID로 바꿔 실행합니다.
@@ -34,11 +40,11 @@ on conflict do nothing;
 
 | 데이터 | 저장 위치 |
 |---|---|
-| 관리자, 단일 과정, 판본별 원문 | `voca_private.admins`, `course`, `editions` |
+| 관리자, 판본 키와 계정별 캐시 키 생성용 정보 | `voca_private.admins`, `voca_private.course` |
 | 계정과 판본별 설정, 세션, 즐겨찾기, 모르는 단어, 동기화 위치 | `public.voca_study_profiles` |
 | 계정별 마지막 예문 요청 날짜와 횟수 | `voca_private.example_usage` |
 | 세션별 평가 시각, 단어 번호, 평가 점수, 순서 | `voca_private.ratings` |
-| 구 버전 개인 교재 및 평가 이력 보관본 | `public.voca_books`, `voca_active_books`, `voca_review_events` |
+| 이전 교재와 평가 이력 보관본 | `voca_private.editions`, `public.voca_books`, `voca_active_books`, `voca_review_events` |
 | 단어장과 학습 기록의 암호화된 기기 사본 | 별도 IndexedDB `voca-cloud-cache` |
 | 서버 확인을 기다리는 평가 | IndexedDB `voca-study-outbox`에 계정과 판본별로 암호화해 보관 |
 | 샘플 체험 기록 | 브라우저 IndexedDB의 demo 영역 |
@@ -61,7 +67,7 @@ on conflict do nothing;
 - 로그인한 사용자가 문법·독해를 채점하면 `PUT /api/study`에 과목, 시작 문제 번호, 선택한 보기, 오답 복습 여부와 계정·판본·버전 정보만 보냅니다. 서버는 교재의 정답으로 채점합니다. 단일 문항은 `commit_voca_practice`로 저장하고, 독해 공통 지문은 두 답을 한 요청에 담아 `commit_voca_reading_pair`로 한 트랜잭션에 저장합니다. 일반 채점은 해당 답, 이어 풀 번호와 오답 목록을 갱신하며 오답 복습은 오답 목록만 바꿉니다. DB에서는 기존 JSONB 프로필에 반영합니다. 백업과 기기 캐시 형식은 동일합니다.
 - 테마, 하루 목표, 시작 DAY, 재생 속도는 `commit_voca_settings`로 바뀐 설정만 보냅니다. 모르는 단어를 추가하면 새 항목 한 개를, 수정하면 기존 단어와 바뀐 필드만 보냅니다. 삭제할 때는 기존 단어로 항목을 찾습니다. 수정한 내용이 없으면 저장 요청을 보내지 않습니다.
 - 진도 초기화는 계정·판본·버전 정보와 초기화 명령만 보냅니다. 서버에서 학습 이력과 세션, 즐겨찾기, 문법·독해 풀이와 오답 기록을 지우고 설정과 모르는 단어는 유지합니다. 전체 프로필과 평가 이력을 함께 올리는 경우는 백업 복원과 비로그인 기록 이관입니다.
-- 로그인한 기기는 단어장을 처음 열 때 원문을 내려받습니다. 직접 등록한 기기는 업로드한 내용을 재사용합니다. 다음 접속 때는 계정과 단어장 목록, 최신 진도 버전을 한 번에 확인합니다. 캐시가 유효하고 변경 사항이 없으면 단어장 원문과 학습 이력 다운로드를 생략합니다.
+- 로그인한 기기는 처음 열 때 서버에서 단어장을 내려받습니다. 다음 접속 때 계정, 판본, 파일 해시와 최신 진도 버전을 한 번에 확인합니다. 캐시가 유효하고 변경 사항이 없으면 단어장 원문과 학습 이력 다운로드를 생략합니다.
 - 단어장별로 서버가 마지막으로 확인한 평가 번호를 저장합니다. 다른 기기에서 학습하면 현재 학습 설정과 세션을 갱신하고, 그 번호 이후의 평가만 내려받습니다. 최초 동기화와 대량 복원은 한 번에 최대 500건씩 받습니다. 도중에 진도가 변경되면 일관된 버전으로 다시 조회합니다.
 - 다른 기기에서 초기화하거나 진도 백업을 복원하면 예전 평가 번호가 무효화되고 서버 기록으로 교체됩니다. 앱을 다시 열 때에는 로그인과 판본 확인에 인터넷 연결이 필요합니다.
 - 브라우저에 남는 단어장과 진도 사본은 사용자와 단어장별 키로 AES-GCM 암호화합니다. 복호화 키는 로그인 확인 후 서버에서 받아 메모리에서만 사용합니다. 앱에서 로그아웃하면 계정 캐시를 지웁니다. 캐시 손상, 브라우저 저장 공간 부족, 로그아웃 후 재접속 시에는 서버에서 필요한 자료를 다시 받습니다. 서버의 원본과 비로그인 자료는 유지됩니다.
@@ -72,8 +78,7 @@ on conflict do nothing;
 [사용자 목록](https://supabase.com/dashboard/project/gofxlhcjxcamfuoupwtb/auth/users)과 [Table Editor](https://supabase.com/dashboard/project/gofxlhcjxcamfuoupwtb/editor)에서 계정 및 진도 정보를 확인합니다. SQL Editor에서 아래 쿼리로 원문과 사용자 ID를 출력하지 않고 사용량을 확인할 수 있습니다.
 
 ```sql
-select c.slug, jsonb_array_length(e.dataset->'words') as words
-from voca_private.course c join voca_private.editions e using(dataset_key);
+select slug, dataset_key from voca_private.course;
 
 select count(*) as sessions, coalesce(sum(cardinality(words)),0) as ratings,
        pg_size_pretty(pg_total_relation_size('voca_private.ratings')) as total_size
@@ -84,6 +89,8 @@ from voca_private.ratings;
 
 이 프로젝트의 Supabase Cloud 인스턴스는 [voca-3000](https://supabase.com/dashboard/project/gofxlhcjxcamfuoupwtb)입니다. 문법·독해 채점용 `20261222031309_voca_practice.sql`, 단어 학습용 `20261222032824_voca_word.sql`, 설정·개인 단어·초기화용 `20261222043948_voca_settings.sql`, 독해 공통 지문용 `20261222055718_voca_reading_pair.sql`을 적용했습니다. 다른 인스턴스에서는 앱을 배포하기 전에 네 함수를 준비하세요. 이미 적용한 마이그레이션은 중복 실행하지 마세요.
 
+**JSON 전환 순서** 기존 운영 DB에서는 먼저 새 앱을 배포하고 로그인·학습·진도 동기화를 확인한 뒤 [20261222063000_voca_json_course.sql](supabase/migrations/20261222063000_voca_json_course.sql)을 적용합니다. 새 앱은 전환 전후의 조회 함수를 모두 지원합니다. 이 SQL은 기존 판본 키와 캐시 키 생성용 값을 유지하고 구버전의 DB 원문 다운로드와 등록을 차단합니다. 기존 원문과 학습 기록은 삭제하지 않습니다. 새 DB에서는 전체 마이그레이션을 순서대로 적용하면 단어 업로드 없이 시작할 수 있습니다.
+
 1. 다른 인스턴스를 사용할 때만 `supabase/migrations/`의 SQL을 순서대로 적용합니다. `supabase/tests/rls.sql`은 SQL Editor에서 실행하는 트랜잭션 테스트입니다. 두 개의 임시 사용자를 이용하고 마지막에 롤백합니다.
 2. 루트의 `.env.example`을 참고해 `.env.local`에 `SUPABASE_URL`과 `SUPABASE_PUBLISHABLE_KEY`를 설정합니다. 대시보드의 Connect에서 URL과 `sb_publishable_` 키를 확인할 수 있습니다. 서비스 역할 키는 사용하지 않습니다. Vercel에도 같은 변수와 고정 사이트 주소 `APP_ORIGIN`을 설정하고 다시 빌드합니다. 개발 환경은 APP_ORIGIN을 비워 둘 수 있습니다.
 3. [Google Cloud 클라이언트](https://console.cloud.google.com/auth/clients?project=voca-3000)에서 웹 애플리케이션을 사용합니다. Google의 승인된 리디렉션 URI는 `https://gofxlhcjxcamfuoupwtb.supabase.co/auth/v1/callback`입니다. OAuth 클라이언트 ID와 보안 비밀번호는 [Supabase Google 공급자 설정](https://supabase.com/dashboard/project/gofxlhcjxcamfuoupwtb/auth/providers)에만 등록합니다. [Google 로그인 공식 안내](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)
@@ -93,7 +100,7 @@ from voca_private.ratings;
 
 - `/api/account`는 Google OAuth 시작, 로그인 상태 확인과 현재 기기 로그아웃을 처리합니다. `/auth/callback`에서 PKCE 코드를 교환합니다. 인증 정보를 로그나 URL에 직접 기록하지 마세요.
 - `/api/study`는 로그인 검증 후 조회와 변경 요청을 처리합니다. 일반 평가는 한 번에 한 이벤트만 보냅니다. Postgres 함수가 예상 버전을 확인하고 세션과 이력을 원자적으로 저장합니다. 소유자는 데이터베이스의 `auth.uid()`로 정하며 테이블 직접 접근을 차단합니다. 노출된 함수는 호출자 권한으로 동작하며 비공개 함수가 계정과 활성 판본을 확인합니다. [Supabase RLS 안내](https://supabase.com/docs/guides/database/postgres/row-level-security)
-- `/api/account`와 `/api/books`에 `X-Voca-Catalog: 1`을 보내면 단어장 원문을 제외한 목록과 동기화 정보를 받습니다. 원문이 필요할 때만 `GET /api/books?key=…`를 사용합니다. 관리자 등록은 POST로 처리합니다. 응답과 `cache_secret`은 로그나 공개 저장소에 기록하지 마세요.
+- `GET /api/account`에 `X-Voca-Catalog: 1`을 보내거나 `GET /api/books`를 호출하면 원문을 제외한 동기화 정보를 받습니다. 로그인 후 `GET /api/books?key=…`로 현재 판본의 원문을 받습니다. 응답과 계정별 캐시 키를 로그나 공개 저장소에 기록하지 마세요.
 - `GET /api/study`는 `after`로 해당 사용자와 판본의 마지막 평가 위치를 문자열로 받고, `since`로 진도 버전을 확인합니다. 후속 페이지의 `target`은 처음 받은 버전입니다. `commit_voca_study`가 저장한 버전과 평가 번호를 한 트랜잭션에서 반환합니다.
 
 ### 모르는 단어와 Ollama Cloud 예문
@@ -160,6 +167,7 @@ PDF 변환 시 원문에 없는 IPA와 해석을 생성하지 않습니다. 학�
 - 현재 판본의 나머지 2,801개는 공고·이메일 등 실무와 독해에서의 활용도, 난이도를 기준으로 최빈출 단어 → 빈출 단어 → 빈출 숙어 → 출제 예상 어휘 순으로 추천합니다. 쉬운 기본어는 마지막에 배치했습니다. 분류명은 자체 학습 추천이며 실제 출제 횟수를 뜻하지 않습니다. 단어장 상단의 학습 분류에서 따로 볼 수 있습니다.
 - 추천 순서는 `lib/grade9-order.json`에 해당 판본의 단어 번호로만 저장합니다. 다른 판본은 기출 표시 이후 원본 순서를 따릅니다. 학습 순서대로 20개씩 DAY를 나누며 단어 번호와 학습 기록은 유지됩니다. 시작 DAY를 지정하면 마지막 DAY 이후 앞쪽 미학습 단어로 돌아갑니다.
 - 현재 판본의 **문법**과 **독해**는 과목별 1번부터 3,000번까지 이어서 풉니다. 단어 학습 DAY와 독립적입니다. 채점 후 **다음 문제**로 넘어가거나 **번호로 이동**에서 원하는 문제를 고릅니다. 과목을 다시 열면 마지막 채점 이후의 미풀이 문제부터 이어집니다. 끝 번호까지 가면 앞에서 건너뛴 문제를 이어서 풀 수 있습니다. 체험판은 과목별 20문제입니다.
+- **문법 → 개념 공부**에서 14개 주제의 개념 150개를 문제와 별도로 읽습니다. **개념 목차**에서 개념명, 키워드, 번호로 검색하거나 이전·다음 개념으로 이동하세요. 각 예문에는 해석과 강조된 표현의 풀이가 있습니다. **다른 문장으로 구문 분석 연습**을 펼치면 문장 성분과 해석을 확인할 수 있습니다. 개념을 읽어도 채점 기록이나 이어 풀 위치는 바뀌지 않습니다. **관련 문제 풀기**로 해당 개념의 연습 문제 5개 중 첫 문제를 엽니다. 체험판에서도 개념은 모두 읽을 수 있고 관련 문제는 첫 개념에서만 열립니다.
 - 독해 공통 지문은 두 문제가 한 화면에 나옵니다. 두 답을 모두 고르고 **채점하고 해설 보기**를 누르면 각 문제의 정답과 해설, 지문의 전체 해석을 확인할 수 있습니다. 두 번째 번호로 이동해도 두 문제가 함께 열립니다. 이전에 한 문제만 채점했다면 저장된 답이 미리 선택됩니다. 이전·다음·건너뛰기와 오답 복습도 지문 단위로 진행합니다.
 - 문법은 빈칸을 채운 문장과 해석, 해설을 제공합니다. 기존 개념 문항에는 예문과 독해 구문 분석이 있습니다. 독해는 한 문제짜리 지문 2,100개와 두 문제짜리 공통 지문 450개로 구성합니다. [9급 영어 기출 분석](docs/grade9-rag.md)을 참고한 창작 연습 문제로, 일부 문형이나 전개를 여러 소재에 적용합니다. 채점하면 해설과 전체 해석을 보고 관련 표현을 확인할 수 있습니다.
 - 채점할 때마다 과목별 답과 이어 풀 위치를 저장하고 완료 수와 정답 수를 표시합니다. **다시 풀기**에서 새로 채점한 문제만 기록이 바뀝니다. **오답 노트**에서 다시 맞히면 원래 점수는 유지되고 오답 목록에서 빠집니다. 이전 DAY별 채점 기록과 오답도 같은 문항에 연결됩니다. 계정 동기화, 백업과 진도 초기화에 포함되며 단어 복습 일정과 암기율에는 영향을 주지 않습니다.
@@ -183,7 +191,7 @@ PDF 변환 시 원문에 없는 IPA와 해석을 생성하지 않습니다. 학�
 
 ## 검증
 
-프로젝트 루트에서 실행합니다. E2E는 빌드 후 Playwright가 로컬 전용 포트 3168과 3169에 앱과 인증 모의 서버를 띄웁니다. 실제 Google 계정이나 운영 데이터를 사용하지 않습니다. PKCE 교환, JSON 등록 및 재등록, 비관리자 업로드 차단, 판본 전환과 복원, 계정별 기록 분리, 두 브라우저 동기화, 충돌, 로그아웃을 검사합니다. 클라우드 SQL 검증은 별도입니다.
+프로젝트 루트에서 실행합니다. E2E는 빌드 후 Playwright가 로컬 전용 포트 3168과 3169에 앱과 인증 모의 서버를 띄웁니다. 저장소의 교재 파일을 사용하며 실제 Google 계정과 운영 DB는 사용하지 않습니다. PKCE 교환, 단어장 인증 및 원본 일치, 업로드 차단, 캐시 갱신과 복원, 계정별 기록 분리, 두 브라우저 동기화, 충돌, 로그아웃을 검사합니다. 클라우드 SQL 검증은 별도입니다.
 
 ```bash
 npm run lint
@@ -196,14 +204,14 @@ python scripts/check_release.py
 ```
 
 - Vitest는 서울 날짜 경계, 복습 간격과 강등, 재시도, 중복 평가, 마지막 카드, 목표와 DAY 경계, 데이터·백업 검증을 확인합니다.
-- Playwright는 Chromium과 WebKit에서 샘플 10개 흐름, 20개 연속 평가, 전송 실패와 응답 유실, 재접속, 계정 분리와 동시 탭 충돌을 확인합니다. 로컬 변환물이 있으면 실제 파일로 재가져오기, 백업·복원, 날짜 전환, 검색, 기출 자료의 상세 보기, 긴 문구와 네트워크 요청도 확인합니다. 파일이 없으면 개인 데이터 관련 테스트만 건너뜁니다.
+- Playwright는 Chromium과 WebKit에서 샘플 10개 흐름, 20개 연속 평가, 전송 실패와 응답 유실, 재접속, 계정 분리와 동시 탭 충돌을 확인합니다. 서버 단어장으로 백업·복원, 날짜 전환, 검색, 기출 자료의 상세 보기, 긴 문구와 네트워크 요청도 확인합니다.
 - 360·390·430·1280px 뷰포트에서 화면을 검사했습니다. 모바일 모의 환경이며 실제 iPhone Safari와 Android Chrome, 기기 스피커 출력은 확인하지 않았습니다. 발음 테스트에는 음성 지원 및 미지원 모의 객체를 사용합니다.
-- `python scripts/check_release.py`는 두 제외 파일, Git 추적 및 추적 예정 경로, Next.js 빌드 파일과 의존 경로를 검사합니다. 변환물이 있으면 원본 해시와 영어 예문·용례 표본 30개가 소스와 배포 파일에 섞이지 않았는지도 검사합니다. 이 검사는 모든 개인정보를 탐지하지는 못합니다.
+- `python scripts/check_release.py`는 Git과 Vercel 제외 규칙, 서버 교재 파일과 판본 키, Next.js 빌드 결과를 검사합니다. 원본 파일을 참조하는 서버 경로는 계정과 단어장 API 두 곳으로 제한합니다. 원본 해시와 영어 예문·용례 표본 30개가 다른 파일에 섞이는지도 확인합니다. 이 검사는 모든 개인정보를 탐지하지는 못합니다.
 
 ## Vercel 배포 준비
 
-1. 위의 검증을 마치고 `git status --short --untracked-files=all`, `git ls-files`로 앱 코드만 포함하는지 확인합니다. 원본 PDF, 개인 JSON, 원문 로그, 백업을 Git, public 폴더, 앱 번들, 환경 변수에 넣지 마세요. 프로젝트 루트의 두 제외 파일을 유지합니다. [Vercel 파일 제외 안내](https://vercel.com/docs/deployments/vercel-ignore)
-2. 배포할 때 앱 소스만 GitHub 저장소에 올리고 Vercel의 **Add New → Project**에서 해당 저장소를 가져옵니다. [Vercel Git 연결 안내](https://vercel.com/docs/git)
+1. 배포 전 `lib/server/words.json`이 Git에 포함되고 저장소 접근 권한이 적절한지 확인합니다. 원본 PDF, 개인 JSON, 원문 로그, 백업은 제외합니다. 서버 단어장을 public 폴더, 브라우저 번들 또는 환경 변수에 넣지 마세요. [Vercel 파일 제외 안내](https://vercel.com/docs/deployments/vercel-ignore)
+2. Vercel의 **Add New → Project**에서 교재와 앱을 관리하는 비공개 저장소를 가져옵니다. [Vercel Git 연결 안내](https://vercel.com/docs/git)
 3. 루트는 저장소 최상위, 프레임워크는 Next.js, Node.js는 24.x, 설치는 `npm ci`, 빌드는 `npm run build`로 설정합니다. 출력 디렉터리는 프레임워크 기본값을 사용합니다. [Vercel 빌드 설정](https://vercel.com/docs/builds/configure-a-build)
 4. 배포 후 고정 주소에서 먼저 샘플로 확인하고 회원으로 로그인해 9급 공무원 과정이 자동으로 열리는지 확인합니다. 비로그인 기록은 고정 주소로 자동 이동하지 않습니다. 운영 주소를 Google 인증과 Supabase 반환 URL 설정에 반영하세요.
 
@@ -217,5 +225,5 @@ python scripts/check_release.py
 | `app/api/`, `app/auth/`, `lib/server/` | 서버 인증, 계정과 학습 API |
 | `lib/rating-sync.ts`, `lib/ratings.ts` | 평가 전송 대기, 복구, 기기 진도 계산 |
 | `lib/cloud.ts`, `lib/cloud-cache.ts`, `lib/cloud-schema.ts`, `supabase/` | 증분 동기화, 캐시, 데이터 검증, SQL 및 접근 정책 |
-| `lib/db.ts`, `lib/demo.ts` | IndexedDB 트랜잭션, 독립 체험 자료 |
+| `lib/db.ts`, `lib/demo.ts`, `lib/demo.json` | IndexedDB 트랜잭션, 독립 체험 자료 |
 | `scripts/`, `tests/` | 로컬 변환, 배포 전 검사, 단위 및 E2E 테스트 |

@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { Dataset } from "../../lib/schema";
 import grade9 from "../../lib/grade9-order.json";
 import { studyExamples } from "../../lib/expressions";
@@ -8,8 +9,7 @@ import { passageWords } from "../../lib/reading";
 import lessons from "../../app/reading/passages.json";
 import { mockSpeech } from "./speech";
 
-const local = "private-output/voca3000.json";
-test.skip(!existsSync(local), "로컬 PDF 변환 후 실행");
+const course: Dataset = JSON.parse(readFileSync("lib/server/words.json", "utf8"));
 test.use({
   viewport: { width: 360, height: 740 },
   isMobile: true,
@@ -21,7 +21,7 @@ const nav = (page: Page, name: string) =>
   page.getByRole("link", { name, exact: true }).click();
 const input = (page: Page) => page.locator('input[type="file"]');
 function orderedWords() {
-  const { words }: Dataset = JSON.parse(readFileSync(local, "utf8"));
+  const { words } = course;
   const marked = words
     .filter((w) => w.examRefs.length)
     .sort((a, b) => b.examRefs.length - a.examRefs.length);
@@ -45,9 +45,6 @@ async function start(page: Page) {
     { times: 1 },
   );
   await button(page, "Google로 로그인").click();
-  await button(page, "JSON 파일로 등록하기").waitFor();
-  page.once("dialog", (d) => d.accept());
-  await input(page).setInputFiles(local);
   await expect(page.locator(".big")).toContainText("/ 20개");
 }
 test("every course word has a complete sentence with a translated expression", () => {
@@ -61,10 +58,10 @@ test("every course word has a complete sentence with a translated expression", (
   expect(invalid.map((word) => word.id)).toEqual([]);
 });
 
-test("each passage uses at least three headwords from the reordered DAY", () => {
+test("each opening passage uses at least three headwords from the reordered DAY", () => {
   const words = orderedWords().map((w, i) => ({ ...w, day: Math.floor(i / 20) + 1 }));
   const missing = lessons.filter(
-    (item) => passageWords(words, item.day, item.passage).length < 3,
+    (item) => passageWords(words, item.day, item.passages[0].passage).length < 3,
   );
   expect(missing.map((item) => item.day)).toEqual([]);
 });
@@ -105,7 +102,7 @@ for (const subject of ["문법", "독해"]) {
   });
 }
 
-test("admin course import, real cards, reimport, invalid import, backup and recovery", async ({
+test("authenticated server course, real cards, admin export, backup and recovery", async ({
   page,
   browserName,
 }) => {
@@ -114,15 +111,20 @@ test("admin course import, real cards, reimport, invalid import, backup and reco
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("request", (r) => {
     const u = new URL(r.url());
-    if (
-      u.hostname !== "127.0.0.1" ||
-      (r.postData()?.includes("meaningsKo") && u.pathname !== "/api/books")
-    )
+    if (u.hostname !== "127.0.0.1" || r.postData()?.includes("meaningsKo") ||
+      (u.pathname === "/api/books" && r.method() !== "GET"))
       requests.push(r.method() + " " + u.pathname);
   });
   const [word, second] = orderedWords();
   await mockSpeech(page);
+  const endpoint = "/api/books?key=" + grade9.bookKey;
+  expect((await page.request.get(endpoint)).status()).toBe(401);
+  expect((await page.request.get("/words.json")).status()).toBe(404);
+  const response = page.waitForResponse((r) => r.url().endsWith(endpoint));
   await start(page);
+  const book = await response;
+  expect(book.status()).toBe(200);
+  expect(isDeepStrictEqual((await book.json()).dataset, course)).toBe(true);
   await button(page, "오늘 학습 시작").tap();
   await expect(page.locator(".studybar")).toContainText("DAY 001");
   await expect(page.locator(".word")).toHaveText(word.word);
@@ -167,15 +169,16 @@ test("admin course import, real cards, reimport, invalid import, backup and reco
   await nav(page, "홈");
   await expect(page.locator(".big")).toContainText("1 / 20개");
   await nav(page, "설정");
-  await input(page)
-    .first()
-    .setInputFiles({
-      name: "bad.json",
-      mimeType: "application/json",
-      buffer: Buffer.from("{"),
-    });
-  await expect(page.getByRole("status")).toContainText("파일을 읽지");
-  await input(page).first().setInputFiles(local);
+  await expect(button(page, "JSON 등록")).toHaveCount(0);
+  await expect(input(page)).toHaveCount(1);
+  const exported = page.waitForEvent("download");
+  await button(page, "단어장 내보내기").click();
+  const copy = await exported;
+  expect(copy.suggestedFilename()).toBe("voca3000.json");
+  expect(isDeepStrictEqual(JSON.parse(readFileSync(await copy.path(), "utf8")), course)).toBe(true);
+  await nav(page, "홈");
+  await expect(page.locator(".big")).toContainText("1 / 20개");
+  await page.reload();
   await expect(page.locator(".big")).toContainText("1 / 20개");
   await button(page, "이어하기").tap();
   await expect(page.locator(".word")).toHaveText(second.word);
@@ -202,7 +205,7 @@ test("admin course import, real cards, reimport, invalid import, backup and reco
   await expect(page.locator(".big")).toContainText("0 / 30개");
   await nav(page, "설정");
   page.once("dialog", (d) => d.accept());
-  await input(page).last().setInputFiles(path);
+  await input(page).setInputFiles(path);
   await expect(page.getByRole("status")).toContainText("복원했어요");
   await nav(page, "홈");
   await expect(page.locator(".big")).toContainText("1 / 30개");
@@ -401,8 +404,8 @@ test("extra sets require a tap, resume after reload and keep tomorrow's goal", a
   page.on("request", (req) => {
     if (req.method() !== "PUT" || !req.url().endsWith("/api/study")) return;
     const body = req.postDataJSON();
-    if (!body.event && body.profile?.active === "new")
-      starts.push(body.profile.sessions.new.id);
+    if (body.kind === "start" && body.mode === "new")
+      starts.push(body.sessionId);
   });
   const grade = async (i: number) => {
     await expect(page.locator(".word")).toHaveText(words[i].word);

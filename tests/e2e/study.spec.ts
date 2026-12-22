@@ -79,6 +79,69 @@ test("grammar saves each question, and correcting a review keeps the original gr
   await width(page);
 });
 
+test("grammar concepts navigate independently and link to the matching practice without grading", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto("/");
+  await button(page, "샘플 단어 10개로 체험하기").click();
+  await page.getByRole("link", { name: "문법", exact: true }).click();
+  await page.getByRole("link", { name: "개념 공부" }).click();
+  await expect(page).toHaveURL(/\/grammar\/concepts(\?lesson=1)?$/);
+  await expect(page.getByRole("heading", { level: 1, name: "문법 개념" })).toBeVisible();
+  const article = page.getByRole("article");
+  const title = article.getByRole("heading", { level: 2 });
+  await expect(title).toHaveText("주어와 동사 찾기");
+  await expect(article.locator(".grammar-example mark")).toHaveText("changes");
+  await expect(article.locator(".example-note")).toContainText("of birds");
+  await article.getByText("다른 문장으로 구문 분석 연습").click();
+  await expect(article.locator(".syntax")).toBeVisible();
+  await expect(page.getByRole("radio")).toHaveCount(0);
+  await width(page);
+  if (process.env.CAPTURE) await page.setViewportSize({ width: 390, height: 1280 });
+  await shot(page, "grammar-concepts-mobile");
+  await page.getByRole("link", { name: "다음 개념" }).click();
+  await expect(page).toHaveURL(/\?lesson=2$/);
+  await page.reload();
+  await expect(title).toHaveText("주어 뒤에 오는 목적어");
+  await expect(article.locator(".syntax")).toBeHidden();
+  const practice = page.getByRole("link", { name: "관련 문제 풀기" });
+  await expect(practice).toHaveCount(0);
+  await page.getByRole("link", { name: "이전 개념" }).click();
+  await practice.click();
+  await expect(page).toHaveURL(/\/grammar\?question=1$/);
+  await expect(page.locator(".practice-progress")).toContainText("0 / 20문제 완료");
+  await expect(button(page, "채점하고 해설 보기")).toBeDisabled();
+});
+
+test("grammar concepts search the full index on mobile and keep the selected lesson on desktop", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto("/");
+  await button(page, "샘플 단어 10개로 체험하기").click();
+  await page.getByRole("link", { name: "문법", exact: true }).click();
+  await page.getByRole("link", { name: "개념 공부" }).click();
+  const search = page.getByRole("searchbox", { name: "개념 검색" });
+  await page.locator("summary").filter({ hasText: "개념 목차" }).click();
+  await search.fill("혼합 가정법");
+  await width(page);
+  await page.getByRole("link", { name: /혼합 가정법/ }).click();
+  const title = page.getByRole("article").getByRole("heading", { level: 2 });
+  await expect(title).toHaveText("혼합 가정법");
+  await expect(page).toHaveURL(/\?lesson=98$/);
+  await expect(page.locator(".example-note")).toContainText("accepted");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.reload();
+  await expect(search).toBeVisible();
+  await expect(title).toHaveText("혼합 가정법");
+  await shot(page, "grammar-concepts-desktop");
+  await search.fill("151");
+  await expect(page.getByText("검색 결과가 없어요.")).toBeVisible();
+  await search.fill("150");
+  await page.getByRole("link", { name: /문장 구조 종합/ }).click();
+  await expect(title).toHaveText("실전 점검 · 문장 구조 종합");
+  await expect(page.getByRole("link", { name: "다음 개념" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "이전 개념" })).toBeVisible();
+  await width(page);
+});
+
 test("reading grades a shared passage together and keeps both original results after review", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await page.goto("/");
