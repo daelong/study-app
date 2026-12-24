@@ -1,7 +1,7 @@
 import { daySize, questionId } from "../../lib/practice";
 import { practiceStart, relatedQuestionCount } from "./concepts/catalog";
-import lessons from "./lessons.json";
-import questions from "./questions.json";
+import lessons from "../../lib/server/grammar/lessons.json";
+import questions from "../../lib/server/grammar/questions.json";
 import sample from "./sample.json";
 
 export function grammarQuestions(group: number, trial: boolean) {

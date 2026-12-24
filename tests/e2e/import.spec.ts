@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page, type Response } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -6,7 +6,7 @@ import type { Dataset } from "../../lib/schema";
 import grade9 from "../../lib/grade9-order.json";
 import { studyExamples } from "../../lib/expressions";
 import { passageWords } from "../../lib/reading";
-import lessons from "../../app/reading/passages.json";
+import lessons from "../../lib/server/reading/passages.json";
 import { mockSpeech } from "./speech";
 
 const course: Dataset = JSON.parse(readFileSync("lib/server/words.json", "utf8"));
@@ -69,34 +69,60 @@ test("each opening passage uses at least three headwords from the reordered DAY"
 for (const subject of ["문법", "독해"]) {
   test(`${subject} continues across 20 and 21 and restores the final answer`, async ({ page }) => {
     await start(page);
+    const loads: Response[] = [];
+    page.on("response", (response) => {
+      if (response.url().endsWith("/api/practice")) loads.push(response);
+    });
     await nav(page, subject);
     const number = page.locator(".practice-progress summary strong");
     const next = subject === "독해" ? "문제 21~22" : "문제 21";
     await expect(page.getByText("0 / 3,000문제 완료", { exact: true })).toBeVisible();
     await expect(page.locator(".reading select")).toHaveCount(0);
+    expect(loads).toHaveLength(1);
     for (const target of [20, 3000]) {
+      const before = loads.length;
       await number.click();
       await page.getByLabel("문제 번호").fill(String(target));
       await button(page, "이동").click();
       await expect(number).toHaveText("문제 " + target.toLocaleString("ko-KR"));
-      await page.locator("fieldset label").first().tap();
+      const load = loads.at(-1)!;
+      expect(load.request().postDataJSON()).toMatchObject({
+        subject: subject === "독해" ? "reading" : "grammar", day: target / 20, sample: false,
+      });
+      const { questions } = await load.json();
+      expect(questions).toHaveLength(20);
+      const answer = questions[19].answer;
+      const pick = target === 20 ? answer : (answer + 1) % 4;
+      await page.locator("fieldset label").nth(pick).tap();
       await button(page, "채점하고 해설 보기").click();
       await expect(page.locator(".reason")).toBeVisible();
+      expect(loads).toHaveLength(before + (target === 20 ? 0 : 1));
       await page.reload();
-      await expect(page.locator("fieldset input").first()).toBeChecked();
+      await expect(page.locator("fieldset input").nth(pick)).toBeChecked();
+      await expect(page.getByText("정답 1개")).toBeVisible();
       await noOverflow(page);
       if (target === 20) {
         await button(page, "다음 문제").click();
         await expect(number).toHaveText(next);
+        expect(loads.at(-1)!.request().postDataJSON().day).toBe(2);
+        await expect(page.getByText("정답 1개")).toBeVisible();
         await nav(page, subject === "문법" ? "독해" : "문법");
         await expect(page.getByRole("heading", { name: subject === "문법" ? "독해 연습" : "문법 연습" })).toBeVisible();
         await expect(number).toHaveText(subject === "문법" ? "문제 1~2" : "문제 1");
         await nav(page, subject);
         await expect(page.getByRole("heading", { name: subject + " 연습" })).toBeVisible();
         await expect(number).toHaveText(next);
+      } else {
+        await button(page, "남은 문제 이어 풀기").click();
+        await button(page, "오답 노트 1").click();
+        await expect(page.locator(".question")).toContainText("문제 3000 ·");
+        await page.locator("fieldset label").nth(answer).tap();
+        await button(page, "채점하고 해설 보기").click();
+        await button(page, subject === "문법" ? "문법으로 돌아가기" : "독해로 돌아가기").click();
+        await expect(button(page, "오답 노트 0")).toBeVisible();
+        await expect(page.getByText("정답 1개")).toBeVisible();
       }
     }
-    await button(page, "남은 문제 이어 풀기").click();
     await expect(number).toHaveText(subject === "독해" ? "문제 1~2" : "문제 1");
     await expect(page.getByText("2 / 3,000문제 완료", { exact: true })).toBeVisible();
   });

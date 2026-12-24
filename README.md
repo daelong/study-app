@@ -18,11 +18,11 @@ npm run dev
 | 자료 | 편집할 JSON |
 |---|---|
 | 정식 단어 3,000개 | [lib/server/words.json](lib/server/words.json) |
-| 문법 3,000문제와 개념 150개 | [app/grammar/questions.json](app/grammar/questions.json), [app/grammar/lessons.json](app/grammar/lessons.json) |
-| 독해 지문 2,550개와 3,000문제 | [app/reading/passages.json](app/reading/passages.json) |
+| 문법 3,000문제와 개념 150개 | [lib/server/grammar/questions.json](lib/server/grammar/questions.json), [lib/server/grammar/lessons.json](lib/server/grammar/lessons.json) |
+| 독해 지문 2,550개와 3,000문제 | [lib/server/reading/passages.json](lib/server/reading/passages.json) |
 | 체험 단어 10개와 체험판 전용 문항 | [lib/demo.json](lib/demo.json), [app/grammar/sample.json](app/grammar/sample.json), [app/reading/sample.json](app/reading/sample.json) |
 
-- 정식 단어 원본은 Git과 Vercel의 서버에 포함합니다. 저장소에 접근할 수 있는 사람은 원문을 읽을 수 있습니다. 앱에서는 로그인한 회원만 내려받습니다. 문법·독해 교재와 체험 자료는 기존처럼 브라우저에서 불러옵니다.
+- 정식 단어 원본은 Git과 Vercel의 서버에 포함합니다. 저장소에 접근할 수 있는 사람은 원문을 읽을 수 있습니다. 앱에서는 로그인한 회원만 내려받습니다. 문법·독해는 연습할 DAY의 20문항만 서버에서 받습니다. 체험판은 과목별 DAY 1만 열립니다.
 - 단어 뜻이나 예문을 교정할 때는 `schemaVersion`, `datasetId`, `sourceSha256`과 단어 번호를 유지하고 파일을 수정해 다시 배포합니다. 단어는 150 DAY에 각 20개, 보충 60개입니다. 파일 내용의 해시가 바뀌면 다음 접속 또는 수동 동기화 때 단어 캐시만 갱신합니다. 진도를 연결하는 판본 키가 `lib/grade9-order.json` 또는 DB의 활성 키와 다르면 로드를 중단합니다.
 - 문법과 독해는 각 묶음의 순서대로 문제 번호와 저장된 답을 연결합니다. 기존 문제와 보기 순서를 유지하세요. 독해의 한 지문에 속한 1~2개 문제는 같은 `questions` 배열에 넣습니다. 정답 `answer`는 첫 보기가 0입니다.
 - 공용 교재는 파일에서 관리합니다. 관리자에게는 설정에서 단어장을 내보내는 기능이 있습니다. 권한은 `voca_private.admins`에 등록된 Supabase Auth 사용자 ID로 확인합니다. 필요할 때 Google 로그인을 마친 운영자 ID를 아래 SQL로 등록합니다. 기존 기기의 자료와 과정 판본이 일치하면 설정에서 이전 기기 진도를 복사할 수 있습니다.
@@ -104,6 +104,7 @@ from voca_private.ratings;
 - `/api/study`는 로그인 검증 후 조회와 변경 요청을 처리합니다. 일반 평가는 한 번에 한 이벤트만 보냅니다. Postgres 함수가 예상 버전을 확인하고 세션과 이력을 원자적으로 저장합니다. 소유자는 데이터베이스의 `auth.uid()`로 정하며 테이블 직접 접근을 차단합니다. 노출된 함수는 호출자 권한으로 동작하며 비공개 함수가 계정과 활성 판본을 확인합니다. [Supabase RLS 안내](https://supabase.com/docs/guides/database/postgres/row-level-security)
 - `GET /api/account`에 `X-Voca-Catalog: 1`을 보내거나 `GET /api/books`를 호출하면 원문을 제외한 동기화 정보를 받습니다. 로그인 후 `GET /api/books?key=…`로 현재 판본의 원문을 받습니다. 응답과 계정별 캐시 키를 로그나 공개 저장소에 기록하지 마세요.
 - `GET /api/study`는 `after`로 해당 사용자와 판본의 마지막 평가 위치를 문자열로 받고, `since`로 진도 버전을 확인합니다. 후속 페이지의 `target`은 처음 받은 버전입니다. `commit_voca_study`가 저장한 버전과 평가 번호를 한 트랜잭션에서 반환합니다.
+- `POST /api/practice`는 과목과 DAY, 체험 여부, 같은 과목의 다른 DAY에 저장된 선택지를 받아 해당 DAY의 문항과 다른 DAY의 정답 수를 반환합니다. 현재 DAY의 정답 수는 브라우저에서 계산해 같은 DAY 안에서는 문제를 이동하거나 채점할 때 다시 요청할 필요가 없습니다.
 
 ### 모르는 단어와 Ollama Cloud 예문
 

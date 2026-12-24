@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import groups from "../../app/reading/passages.json";
+import groups from "../../lib/server/reading/passages.json";
 import sample from "../../app/reading/sample.json";
 import { demo } from "../../lib/demo";
 import grade9 from "../../lib/grade9-order.json";

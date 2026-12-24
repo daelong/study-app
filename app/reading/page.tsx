@@ -4,13 +4,12 @@ import { useApp } from "@/components/context";
 import { Practice } from "@/components/practice";
 import { studyExamples } from "@/lib/expressions";
 import { inPassage, passageWords } from "@/lib/reading";
-import { readingQuestions } from "./bank";
 import "./reading.css";
 
 export default function Reading() {
   const { studyWords, account } = useApp();
   return (
-    <Practice subject="reading" questions={readingQuestions}>
+    <Practice subject="reading">
       {({ group, passage, passageKo, parts }, graded) => {
         const vocabulary = graded
           ? passageWords(studyWords, group, passage).flatMap((w) => {

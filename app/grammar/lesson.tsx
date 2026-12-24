@@ -1,6 +1,6 @@
 import type sample from "./sample.json";
 
-type Lesson = Omit<typeof sample, "questions">;
+export type Lesson = Omit<typeof sample, "questions">;
 
 export function RuleExample({ lesson, explanation }: { lesson: Lesson; explanation?: string }) {
   const [before, focus, after] = lesson.example.split(/\[([^\]]+)\]/);

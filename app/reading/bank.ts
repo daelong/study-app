@@ -1,5 +1,5 @@
 import type { Passage } from "@/lib/practice";
-import groups from "./passages.json";
+import groups from "../../lib/server/reading/passages.json";
 import sample from "./sample.json";
 
 export function readingQuestions(group: number, trial: boolean) {

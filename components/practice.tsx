@@ -1,8 +1,11 @@
 "use client";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BookOpen, ChevronLeft, ChevronRight, NotebookPen, RotateCcw, Sparkles } from "lucide-react";
+import type { Lesson } from "@/app/grammar/lesson";
+import type { readingQuestions } from "@/app/reading/bank";
+import { mutationHeaders } from "@/lib/cloud";
 import {
   daySize, nextUnanswered, positionOf, questionCount, questionPosition, recordAnswer,
   type Question, type Subject,
@@ -13,11 +16,47 @@ import { Meter } from "./shared";
 
 const names = { grammar: "문법", reading: "독해" };
 
-export function Practice<Q extends Question & { part?: number; parts?: number }>({ subject, questions, children }: {
-  subject: Subject;
-  questions: (group: number, sample: boolean) => Q[];
-  children: (question: Q, graded: boolean) => ReactNode;
+type Exercises = {
+  grammar: Question & { lesson?: Lesson };
+  reading: ReturnType<typeof readingQuestions>[number];
+};
+
+function usePracticeDay<Q>(body: string | null) {
+  type Day = { questions: Q[]; previousCorrect: number };
+  const [result, setResult] = useState<{ body: string; data: Day | null }>();
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!body) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load(request: string) {
+      try {
+        const response = await fetch("/api/practice", {
+          method: "POST", headers: mutationHeaders, body: request, signal,
+        });
+        if (!response.ok) throw new Error("Practice unavailable");
+        const data: Day = await response.json();
+        if (!signal.aborted) setResult({ body: request, data });
+      } catch {
+        if (!signal.aborted) setResult({ body: request, data: null });
+      }
+    }
+    void load(body);
+    return () => controller.abort();
+  }, [body, attempt]);
+
+  function reload() {
+    setResult(undefined);
+    setAttempt((value) => value + 1);
+  }
+  return { data: result?.body === body ? result.data : undefined, reload };
+}
+
+export function Practice<S extends Subject>({ subject, children }: {
+  subject: S;
+  children: (question: Exercises[S], graded: boolean) => ReactNode;
 }) {
+  type Q = Exercises[S] & { part?: number; parts?: number };
   const { dataset, account, profile, busy, save } = useApp();
   const { settings } = profile;
   const sample = dataset.datasetId === "sample";
@@ -46,43 +85,50 @@ export function Practice<Q extends Question & { part?: number; parts?: number }>
   const jump = useRef<HTMLDetailsElement>(null);
   const requested = review || current;
   const { day, index } = positionOf(requested);
-  const bank = useMemo(() => {
-    const cache = new Map<number, Q[]>();
-    return (group: number) => {
-      if (!cache.has(group)) cache.set(group, questions(group, sample));
-      return cache.get(group)!;
-    };
-  }, [questions, sample]);
-  const scores = useMemo(() => {
-    let count = 0, correct = 0;
+  const available = hasReading(dataset.datasetId, account.library.book);
+  const { count, body } = useMemo(() => {
+    // Score this day locally so grading never triggers another download.
+    const previous: Record<string, string> = {};
+    let count = 0;
     for (const [key, answers] of Object.entries(settings.practiceAnswers ?? {})) {
-      answers[subject]?.forEach((pick, i) => {
-        if (pick == null) return;
-        count++;
-        if (pick === bank(Number(key))[i].answer) correct++;
-      });
+      const picks = answers[subject];
+      if (!picks) continue;
+      count += picks.filter((pick) => pick != null).length;
+      if (Number(key) !== day) previous[key] = picks.map((pick) => pick ?? "-").join("");
     }
-    return { count, correct };
-  }, [bank, settings.practiceAnswers, subject]);
-  if (!hasReading(dataset.datasetId, account.library.book))
+    return { count, body: JSON.stringify({ subject, day, sample, previous }) };
+  }, [day, sample, settings.practiceAnswers, subject]);
+  const { data, reload } = usePracticeDay<Q>(available ? body : null);
+  if (!available)
     return <main className="page">이 판본에는 연결된 {name} 문제가 없습니다.</main>;
+  if (data === undefined)
+    return <main className="page" role="status">{name} 문제를 불러오고 있어요.</main>;
+  if (!data)
+    return (
+      <main className="page space-y-4">
+        <p role="alert">{name} 문제를 불러오지 못했어요.</p>
+        <button className="primary" onClick={reload}>다시 불러오기</button>
+      </main>
+    );
 
   // A link, resume point or review ID can refer to either half of a passage.
-  const group = bank(day);
+  const group = data.questions;
+  const dayPicks = settings.practiceAnswers?.[day]?.[subject];
+  const correct = data.previousCorrect + group.filter((q, i) => dayPicks?.[i] === q.answer).length;
   const offset = (group[index].part ?? 1) - 1;
   const first = index - offset;
   const items = group.slice(first, first + (group[index].parts ?? 1));
   const number = requested - offset;
   const last = number + items.length - 1;
   const paired = items.length === 2;
-  const saved = items.map((_, i) => settings.practiceAnswers?.[day]?.[subject]?.[first + i]);
+  const saved = items.map((_, i) => dayPicks?.[first + i]);
   const graded = review !== null ? reviewed : !retry && saved.every((pick) => pick != null);
   // Older records may contain just one answer. Prefill it without showing hints.
   const picks = saved.map((pick, i) =>
     graded && review === null ? pick : draft[i] ?? (retry || review !== null ? null : pick),
   );
   const ready = picks.every((pick) => pick != null);
-  const complete = scores.count === total;
+  const complete = count === total;
 
   function top() {
     setDraft({});
@@ -201,10 +247,10 @@ export function Practice<Q extends Question & { part?: number; parts?: number }>
       ) : (
         <section className="practice-progress">
           <div className="row">
-            <strong>{sample && "체험 · "}{scores.count.toLocaleString("ko-KR")} / {total.toLocaleString("ko-KR")}문제 완료</strong>
-            <span>정답 {scores.correct.toLocaleString("ko-KR")}개</span>
+            <strong>{sample && "체험 · "}{count.toLocaleString("ko-KR")} / {total.toLocaleString("ko-KR")}문제 완료</strong>
+            <span>정답 {correct.toLocaleString("ko-KR")}개</span>
           </div>
-          <Meter value={scores.count} max={total} />
+          <Meter value={count} max={total} />
           <details ref={jump}>
             <summary className="row">
               <strong>문제 {number.toLocaleString("ko-KR")}{paired && "~" + last.toLocaleString("ko-KR")}</strong>
