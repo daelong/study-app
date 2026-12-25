@@ -1309,6 +1309,26 @@ body:has(dialog[open]) {
   justify-content: center;
   font-weight: 620;
 }
+.google-id {
+  min-height: 48px;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  font-size: 14px;
+  color: var(--sub);
+}
+.google-id.compact {
+  width: 44px;
+}
+.google-id > div {
+  width: min(100%, 400px);
+  display: flex;
+  justify-content: center;
+}
+.google-id[inert] {
+  opacity: 0.6;
+}
 .compact-login {
   font-size: 14px;
   min-width: 80px;

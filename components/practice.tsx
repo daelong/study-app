@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { updateReviewIds } from "@/lib/practice";
+import { Selectable } from "./selectable";
 import { useApp } from "./context";
 import { useNextLesson } from "./shared";
 
@@ -60,7 +61,9 @@ export function Choices({ question, index, pick, graded, onPick }: {
           onChange={() => onPick(j)}
         />
         <span>{j + 1}</span>
-        <span lang={/[가-힣]/.test(choice) ? "ko" : "en"}>{choice}</span>
+        {/[가-힣]/.test(choice)
+          ? <span lang="ko">{choice}</span>
+          : <span lang="en"><Selectable text={choice} nested /></span>}
         {correct && <b>정답</b>}
         {selected && graded && !correct && <b>내 답</b>}
       </label>

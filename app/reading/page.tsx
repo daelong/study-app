@@ -1,8 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, NotebookPen, RotateCcw } from "lucide-react";
+import { Selectable } from "@/components/selectable";
+import { readingLines } from "@/lib/text-selection";
 import { useApp } from "@/components/context";
 import { Choices, usePracticeDay, useReviewNotes } from "@/components/practice";
 import { dayLabel } from "@/lib/engine";
@@ -102,7 +104,13 @@ export default function Reading() {
             {graded ? `${questions.length}문제 중 ${score}개 정답` : `${count} / ${questions.length} 선택`}
           </strong>
         </div>
-        <p className="passage" lang="en">{passage}</p>
+        <p className="passage" lang="en">{readingLines(day, passage, translation).map((line, i) => (
+          <Fragment key={i}>
+            <Selectable text={line.text} translation={!graded && line.text.includes("___") ? null : line.translation} />
+            {line.space}
+          </Fragment>
+        ))}</p>
+        <p className="muted text-sm mt-3">영어를 꾹 누르면 단어를 등록하거나 선택한 부분을 해석할 수 있어요.</p>
         {graded ? (
           <div className="interpretation">
             <h3>전체 해석</h3>
@@ -111,7 +119,7 @@ export default function Reading() {
             <dl>
               {vocabulary.map(({ phrase, meaning }) => (
                 <div key={phrase}>
-                  <dt lang="en">{phrase}</dt>
+                  <dt lang="en"><Selectable heading text={phrase} translation={meaning} /></dt>
                   <dd>{meaning}</dd>
                 </div>
               ))}

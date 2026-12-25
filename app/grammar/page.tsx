@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, NotebookPen, RotateCcw } from "lucide-react";
+import { Selectable } from "@/components/selectable";
 import { useApp } from "@/components/context";
 import { Choices, usePracticeDay, useReviewNotes } from "@/components/practice";
 import { dayLabel } from "@/lib/engine";
@@ -76,13 +77,15 @@ export default function Grammar() {
           <section className="panel pad concept">
             <h2>{lesson.title}</h2>
             <p>{lesson.rule}</p>
-            <p lang="en" className="grammar-example">{before}<mark>{focus}</mark>{after}</p>
+            <p lang="en" className="grammar-example">
+              <Selectable text={before + focus + after} phrase={focus} phraseStart={before.length} translation={lesson.exampleKo} />
+            </p>
             <p className="muted">{lesson.exampleKo}</p>
             <h3>{course.length === 1 ? "체험" : dayLabel(day)} 독해 구문 분석</h3>
             <div className="syntax">
               {lesson.parts.map(({ role, text }, i) => (
                 <span key={i} data-role={role}>
-                  <span lang="en">{text}</span>
+                  <span lang="en"><Selectable text={text} heading /></span>
                   <small>{role}</small>
                 </span>
               ))}
@@ -106,7 +109,8 @@ export default function Grammar() {
                 {review && dayLabel(Math.ceil(q.id / 5)) + " · "}문제 {(q.id - 1) % 5 + 1}
               </p>
               <fieldset disabled={busy}>
-                <legend lang="en">{graded ? q.prompt.replace("_____", q.choices[q.answer]) : q.prompt}</legend>
+                <legend lang="en"><Selectable text={graded ? q.prompt.replace("_____", q.choices[q.answer]) : q.prompt}
+                  translation={graded ? q.translation : null} /></legend>
                 <Choices question={q} index={i} graded={graded} pick={picks[i]} onPick={(j) => {
                   const answers = picks.slice();
                   answers[i] = j;

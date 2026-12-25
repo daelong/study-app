@@ -81,15 +81,23 @@ from voca_private.ratings;
 
 1. 다른 인스턴스를 사용할 때만 `supabase/migrations/`의 SQL을 순서대로 적용합니다. `supabase/tests/rls.sql`은 SQL Editor에서 실행하는 트랜잭션 테스트입니다. 두 개의 임시 사용자를 이용하고 마지막에 롤백합니다.
 2. 루트의 `.env.example`을 참고해 `.env.local`에 `SUPABASE_URL`과 `SUPABASE_PUBLISHABLE_KEY`를 설정합니다. 대시보드의 Connect에서 URL과 `sb_publishable_` 키를 확인할 수 있습니다. 서비스 역할 키는 사용하지 않습니다. Vercel에도 같은 변수와 고정 사이트 주소 `APP_ORIGIN`을 설정하고 다시 빌드합니다. 개발 환경은 APP_ORIGIN을 비워 둘 수 있습니다.
-3. [Google Cloud 클라이언트](https://console.cloud.google.com/auth/clients?project=voca-3000)에서 웹 애플리케이션을 사용합니다. Google의 승인된 리디렉션 URI는 `https://gofxlhcjxcamfuoupwtb.supabase.co/auth/v1/callback`입니다. OAuth 클라이언트 ID와 보안 비밀번호는 [Supabase Google 공급자 설정](https://supabase.com/dashboard/project/gofxlhcjxcamfuoupwtb/auth/providers)에만 등록합니다. [Google 로그인 공식 안내](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)
-4. [Supabase URL 설정](https://supabase.com/dashboard/project/gofxlhcjxcamfuoupwtb/auth/url-configuration)에 앱의 반환 경로 `http://127.0.0.1:3000/auth/callback`, `http://localhost:3000/auth/callback` 및 실제 배포 주소의 `/auth/callback`을 각각 등록하세요. 배포 후 Site URL은 실제 고정 도메인으로 지정합니다. Google의 승인된 URI와 Supabase가 앱으로 돌아오는 경로는 서로 다릅니다.
+3. [Google Cloud 클라이언트](https://console.cloud.google.com/auth/clients?project=voca-3000)에서 **VOCA 3000 Web → 승인된 JavaScript 원본**에 운영 주소 `https://voca-study-eight.vercel.app`을 경로 없이 등록합니다. 주소가 바뀌면 여기에 새 주소를 추가하고 [브랜딩](https://console.cloud.google.com/auth/branding?project=voca-3000)의 홈페이지와 승인된 도메인도 확인합니다. [Google 웹 로그인 설정 안내](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid)
+4. Vercel Production의 `GOOGLE_CLIENT_ID`에 [Supabase Google 공급자](https://supabase.com/dashboard/project/gofxlhcjxcamfuoupwtb/auth/providers)와 같은 웹 클라이언트의 공개 ID를 설정하고 다시 배포합니다. 보안 비밀번호는 Supabase에만 둡니다. 로그아웃한 상태에서 Google 버튼을 누르면 앱 주소에서 계정 선택 창이 열립니다. [Supabase Google 로그인 안내](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)
+5. `GOOGLE_CLIENT_ID`가 없는 환경에서는 기존 Supabase 리디렉션 로그인을 사용합니다. Google의 승인된 리디렉션 URI에 `https://gofxlhcjxcamfuoupwtb.supabase.co/auth/v1/callback`을 유지합니다. [Supabase URL 설정](https://supabase.com/dashboard/project/gofxlhcjxcamfuoupwtb/auth/url-configuration)의 Site URL은 운영 주소로 지정하고, 앱 반환 주소에는 `http://127.0.0.1:3000/auth/callback`, `http://localhost:3000/auth/callback` 및 운영 주소의 `/auth/callback`을 등록합니다.
 
 ### 서버 API와 확장
 
-- `/api/account`는 Google OAuth 시작, 로그인 상태 확인과 현재 기기 로그아웃을 처리합니다. `/auth/callback`에서 PKCE 코드를 교환합니다. 인증 정보를 로그나 URL에 직접 기록하지 마세요.
+- Google Identity Services 버튼으로 계정을 선택하면 앱이 같은 출처의 `POST /api/account`로 ID 토큰을 보냅니다. 서버는 HttpOnly 쿠키에 저장한 nonce의 SHA-256 해시만 Google에 전달합니다. 로그인 시 쿠키를 지우고 원본 nonce와 ID 토큰을 Supabase Auth의 `signInWithIdToken`으로 검증합니다. 인증 정보를 로그나 URL에 기록하지 마세요.
+- `/api/account`는 로그인 상태 확인과 현재 기기 로그아웃도 처리합니다. 리디렉션 방식에서는 `/auth/callback`에서 PKCE 코드를 교환합니다.
 - `/api/study`는 로그인 검증 후 조회와 변경 요청을 처리합니다. 일반 평가는 한 번에 한 이벤트만 보냅니다. Postgres 함수가 예상 버전을 확인하고 세션과 이력을 원자적으로 저장합니다. 소유자는 데이터베이스의 `auth.uid()`로 정하며 테이블 직접 접근을 차단합니다. 노출된 함수는 호출자 권한으로 동작하며 비공개 함수가 계정과 활성 판본을 확인합니다. [Supabase RLS 안내](https://supabase.com/docs/guides/database/postgres/row-level-security)
 - `/api/account`와 `/api/books`에 `X-Voca-Catalog: 1`을 보내면 단어장 원문을 제외한 목록과 동기화 정보를 받습니다. 원문이 필요할 때만 `GET /api/books?key=…`를 사용합니다. 관리자 등록은 POST로 처리합니다. 응답과 `cache_secret`은 로그나 공개 저장소에 기록하지 마세요.
 - `GET /api/study`는 `after`로 해당 사용자와 판본의 마지막 평가 위치를 문자열로 받고, `since`로 진도 버전을 확인합니다. 후속 페이지의 `target`은 처음 받은 버전입니다. `commit_voca_study`가 저장한 버전과 평가 번호를 한 트랜잭션에서 반환합니다.
+
+### 영어를 길게 눌러 등록하거나 해석하기
+
+학습 카드, 단어장, 독해, 문법에서 영어를 길게 누르면 선택 창이 열립니다. 마우스로 문장 안을 드래그하거나 키보드로 본문에 초점을 맞추고 Enter를 눌러도 됩니다. **구간 선택**에서는 첫 단어와 마지막 단어를 차례로 누릅니다. **문장 전체**는 지금 누른 문장만 선택합니다. 강조된 표현은 **표현**으로 바로 고를 수 있습니다.
+
+**모르는 단어로 등록**을 누르면 선택한 표현과 가능한 경우 원래 문장과 해석도 채웁니다. 저장하기 전까지 학습 기록은 바뀌지 않습니다. 이미 저장한 단어는 수정할 수 있습니다. **선택한 부분 해석**은 화면의 해석, 개인 단어장, 학습 자료 순으로 확인합니다. 해석이 없을 때 로그인한 회원이 **선택한 부분 AI 해석**을 직접 눌러야 선택한 영어만 Ollama Cloud로 보냅니다. 예문 생성과 하루 한도를 공유하며 AI 해석은 최대 400자, 요청 한 번에 모델 호출 한 번입니다. 일반 선택과 자료 해석은 한도를 사용하지 않습니다.
 
 ### 모르는 단어와 Ollama Cloud 예문
 
@@ -176,7 +184,7 @@ PDF 변환 시 원문에 없는 IPA와 해석을 생성하지 않습니다. 학�
 
 ## 검증
 
-프로젝트 루트에서 실행합니다. E2E는 빌드 후 Playwright가 로컬 전용 포트 3168과 3169에 앱과 인증 모의 서버를 띄웁니다. 실제 Google 계정이나 운영 데이터를 사용하지 않습니다. PKCE 교환, JSON 등록 및 재등록, 비관리자 업로드 차단, 판본 전환과 복원, 계정별 기록 분리, 두 브라우저 동기화, 충돌, 로그아웃을 검사합니다. 클라우드 SQL 검증은 별도입니다.
+프로젝트 루트에서 실행합니다. E2E는 빌드 후 Playwright가 포트 3167과 3168에 각각 Google 버튼과 PKCE 방식의 앱을, 3169에 인증 모의 서버를 띄웁니다. 실제 Google 계정이나 운영 데이터를 사용하지 않습니다. 로그인 응답 재사용 차단, 두 방식의 계정 일치, JSON 등록 및 재등록, 비관리자 업로드 차단, 판본 전환과 복원, 계정별 기록 분리, 두 브라우저 동기화, 충돌, 로그아웃을 검사합니다. 클라우드 SQL 검증은 별도입니다.
 
 ```bash
 npm run lint

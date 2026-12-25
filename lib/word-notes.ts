@@ -32,6 +32,12 @@ export const generatedExample = z.strictObject({
     .refine((s) => !/[가-힣]/.test(s)),
   translationKo: field(noteLimits.sentence).regex(/[가-힣]/),
 });
+export const translationRequest = z.strictObject({
+  action: z.literal("translate"),
+  text: field(noteLimits.sentence).regex(/[a-z]/i),
+});
+export const translatedText = generatedExample.pick({ translationKo: true });
+
 // Review metadata is shown for this preview only, never in the study profile.
 export const reviewedExample = generatedExample.extend({
   review: z.strictObject({

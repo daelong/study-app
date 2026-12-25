@@ -449,10 +449,16 @@ test("personal words stay outside DAY, support suggestions, editing and deletion
   await expect(dialog.getByRole("alert")).toContainText("이미 등록");
   await expect(button(page, "저장")).toBeDisabled();
   await dialog.getByLabel("영어 단어 또는 표현").fill("serendipity");
+  await page.touchscreen.tap(4, 370);
+  await expect(dialog.getByLabel("영어 단어 또는 표현")).toHaveValue(
+    "serendipity",
+  );
   await expect(dialog.getByLabel("영어 예문 선택")).toHaveValue("");
   await button(page, "저장").click();
   await button(page, "serendipity 수정").click();
   await dialog.getByLabel("뜻 선택").fill("뜻밖의 행운");
+  await page.mouse.click(4, 370);
+  await expect(dialog.getByLabel("뜻 선택")).toHaveValue("뜻밖의 행운");
   await dialog.getByLabel("영어 예문 선택").fill("We met by pure serendipity.");
   await dialog
     .getByLabel("한국어 해석 선택")
@@ -460,6 +466,9 @@ test("personal words stay outside DAY, support suggestions, editing and deletion
   await button(page, "저장").click();
   await expect(dialog).toHaveCount(0);
   await shot(page, browserName + "-notes");
+  await button(page, "단어 등록").click();
+  await button(page, "닫기").click();
+  await expect(dialog).toHaveCount(0);
   await button(page, "DAY 단어").click();
   await expect(page.locator(".entry")).toHaveCount(10);
   await page.getByRole("searchbox").fill("serendipity");

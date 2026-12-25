@@ -1,0 +1,92 @@
+.selectable {
+  -webkit-touch-callout: none;
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: text;
+}
+.selectable:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+@media (pointer: coarse) {
+  .selectable,
+  .selectable * {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+.entry .selectable,
+.entry .selectable span {
+  font-size: inherit;
+}
+.text-actions {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.pick-modes {
+  display: flex;
+  padding: 3px;
+  border-radius: 13px;
+  background: var(--fill);
+}
+.pick-modes button {
+  flex: 1 0 auto;
+  padding: 4px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--sub);
+}
+.pick-modes button,
+.pick-words button {
+  transition: none;
+}
+.pick-modes [aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.pick-words {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  max-height: 24dvh;
+  overflow-y: auto;
+  padding: 3px;
+}
+.pick-words button {
+  background: var(--fill);
+  border-radius: 9px;
+  max-width: 100%;
+  min-width: 36px;
+  padding: 4px 9px;
+  font-size: 16px;
+  letter-spacing: 0;
+}
+.pick-words [aria-pressed="true"] {
+  background: var(--primary);
+  color: white;
+}
+.pick-preview {
+  letter-spacing: 0;
+  font-size: 20px;
+  line-height: 1.5;
+  padding: 6px 0;
+}
+.pick-result {
+  background: var(--mint);
+  border-radius: 14px;
+  line-height: 1.6;
+  padding: 12px 14px;
+}
+.pick-result span {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+}
+.text-actions [role="alert"] {
+  color: var(--red);
+}

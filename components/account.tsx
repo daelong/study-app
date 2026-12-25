@@ -13,7 +13,7 @@ import { useApp } from "./context";
 import { FileButton } from "./welcome";
 import { mutationHeaders, type Library } from "@/lib/cloud";
 import { clearCloudCache } from "@/lib/cloud-cache";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 export type AccountActions = {
   library: Library;
@@ -23,18 +23,22 @@ export type AccountActions = {
 
 export function useAccountActions(notice: (text: string) => void) {
   const [pending, setPending] = useState(false);
-  async function auth(action: "google" | "logout") {
-    if (pending) return;
+  const inFlight = useRef(false);
+  async function auth(action: "google" | "logout", credential?: string) {
+    // The Google SDK keeps the callback it received when it first loaded.
+    if (inFlight.current) return;
+    inFlight.current = true;
     setPending(true);
     try {
       const response = await fetch("/api/account", {
         method: "POST",
         headers: mutationHeaders,
-        body: JSON.stringify({ action }),
+        body: JSON.stringify({ action, credential }),
       });
       const result = await response.json();
       if (!response.ok) {
-        if (result.error === "google_disabled")
+        if (credential !== undefined) location.replace("/?auth=failed");
+        else if (result.error === "google_disabled")
           notice(
             "Google 로그인 설정이 아직 완료되지 않았어요. 지금은 이 기기에서 계속 학습할 수 있어요.",
           );
@@ -51,10 +55,13 @@ export function useAccountActions(notice: (text: string) => void) {
           channel.close();
         }
         location.replace("/");
-      } else location.assign(result.url);
+      } else if (credential !== undefined) location.replace("/");
+      else location.assign(result.url);
     } catch {
-      notice("계정에 연결할 수 없어요. 인터넷 연결을 확인해 주세요.");
+      if (credential !== undefined) location.replace("/?auth=failed");
+      else notice("계정에 연결할 수 없어요. 인터넷 연결을 확인해 주세요.");
     } finally {
+      inFlight.current = false;
       setPending(false);
     }
   }

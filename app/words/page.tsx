@@ -7,7 +7,7 @@ import { dayLabel, type StudyWord } from "@/lib/engine";
 import { matchesExpression } from "@/lib/expressions";
 import { wordKey, type WordNote } from "@/lib/word-notes";
 import { NoteEditor, WordNotes } from "./notes";
-import "./words.css";
+import { Selectable } from "@/components/selectable";
 
 const filters = ["전체", "미학습", "학습 중", "애매함", "즐겨찾기"] as const;
 const normalize = (s: string) => s.normalize("NFC").toLowerCase().trim();
@@ -171,7 +171,7 @@ function DayWords({ onAdd }: { onAdd: (word: string) => void }) {
             <button className="entry" onClick={() => open(w)}>
               <span className="muted">{w.id}</span>
               <div>
-                <b lang="en">{w.word}</b>
+                <b lang="en"><Selectable nested heading text={w.word} translation={w.meaningsKo.join(" · ")} /></b>
                 <p className="muted">{w.meaningsKo.join(" · ")}</p>
               </div>
             </button>
@@ -218,7 +218,7 @@ function DayWords({ onAdd }: { onAdd: (word: string) => void }) {
           onClose={() => open(undefined)}
         >
           <div className="row py-3">
-            <h1 lang="en">{opened.word}</h1>
+            <h1 lang="en"><Selectable heading text={opened.word} translation={opened.meaningsKo.join(" · ")} /></h1>
             <Speak text={opened.word} />
             <Bookmark id={opened.id} />
           </div>
