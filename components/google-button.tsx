@@ -1,3 +1,70 @@
+import Script from "next/script";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import type { GoogleLogin } from "@/lib/cloud";
+
+type GoogleIdentity = {
+  initialize(options: {
+    client_id: string;
+    nonce: string;
+    ux_mode: "popup";
+    callback: (response: { credential: string }) => void;
+  }): void;
+  renderButton(container: HTMLElement, options: Record<string, string>): void;
+};
+
+const Identity = createContext<GoogleIdentity | "loading" | "failed" | null>(
+  null,
+);
+
+// One SDK initialization per document, shared by the header and full buttons.
+export function GoogleSignIn({
+  login,
+  onCredential,
+  children,
+}: {
+  login?: GoogleLogin;
+  onCredential: (credential: string) => void;
+  children: React.ReactNode;
+}) {
+  const [google, setGoogle] = useState<GoogleIdentity | "loading" | "failed">(
+    "loading",
+  );
+  useEffect(() => {
+    if (!login || google !== "loading") return;
+    const timer = setTimeout(() => setGoogle("failed"), 12000);
+    return () => clearTimeout(timer);
+  }, [login, google]);
+  if (!login) return children;
+  function initialize() {
+    const sdk = (
+      window as Window & {
+        google?: { accounts?: { id?: GoogleIdentity } };
+      }
+    ).google?.accounts?.id;
+    if (!sdk || !login) return setGoogle("failed");
+    sdk.initialize({
+      client_id: login.clientId,
+      nonce: login.nonce,
+      ux_mode: "popup",
+      callback: ({ credential }) => {
+        if (credential) onCredential(credential);
+        else setGoogle("failed");
+      },
+    });
+    setGoogle(sdk);
+  }
+  return (
+    <Identity.Provider value={google}>
+      <Script
+        src="https://accounts.google.com/gsi/client?hl=ko"
+        onReady={initialize}
+        onError={() => setGoogle("failed")}
+      />
+      {children}
+    </Identity.Provider>
+  );
+}
+
 export function GoogleButton({
   onClick,
   disabled,
@@ -9,6 +76,57 @@ export function GoogleButton({
   compact?: boolean;
   primary?: boolean;
 }) {
+  const google = useContext(Identity);
+  const container = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const target = container.current;
+    if (!google || typeof google === "string" || !target) return;
+    let width = 0;
+    const render = () => {
+      const next = compact ? 40 : Math.min(400, target.clientWidth);
+      if (next === width) return;
+      width = next;
+      target.replaceChildren();
+      google.renderButton(target, {
+        type: compact ? "icon" : "standard",
+        shape: compact ? "circle" : "pill",
+        theme: primary ? "filled_blue" : "outline",
+        size: "large",
+        locale: "ko",
+        ...(compact ? {} : { width: String(width) }),
+      });
+    };
+    render();
+    const observer = new ResizeObserver(render);
+    if (!compact) observer.observe(target);
+    return () => observer.disconnect();
+  }, [compact, google, primary]);
+
+  if (google === "failed")
+    return (
+      <button
+        className={compact ? "compact-login" : "secondary"}
+        disabled={disabled}
+        onClick={() => location.reload()}
+      >
+        {compact ? "재시도" : "Google 로그인 다시 불러오기"}
+      </button>
+    );
+  if (google)
+    return (
+      <div
+        className={compact ? "google-id compact" : "google-id"}
+        inert={disabled}
+      >
+        {google === "loading" ? (
+          <span role="status" aria-label="Google 로그인 준비 중">
+            {compact ? "…" : "Google 로그인 준비 중"}
+          </span>
+        ) : (
+          <div ref={container} />
+        )}
+      </div>
+    );
   return (
     <button
       className={

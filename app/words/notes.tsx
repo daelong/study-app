@@ -8,6 +8,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { Selectable } from "@/components/selectable";
+import "./words.css";
 import { useApp } from "@/components/context";
 import { Modal, Speak } from "@/components/shared";
 import { mutationHeaders } from "@/lib/cloud";
@@ -27,14 +29,17 @@ import {
 function Highlight({ note }: { note: WordNote }) {
   const text = note.exampleEn.normalize("NFC").replace(/\s+/g, " ");
   const match = termPattern(note.word).exec(wordKey(text));
-  if (!match) return text;
-  const end = match.index + match[0].length;
   return (
-    <>
-      {text.slice(0, match.index)}
-      <mark>{text.slice(match.index, end)}</mark>
-      {text.slice(end)}
-    </>
+    <Selectable
+      text={text}
+      translation={note.translationKo}
+      phrase={
+        (match && text.slice(match.index, match.index + match[0].length)) ||
+        undefined
+      }
+      phraseStart={match?.index}
+      meaning={note.meaningKo}
+    />
   );
 }
 
@@ -100,19 +105,13 @@ export function WordNotes({
       </p>
       {results.slice(0, count).map((n) => (
         <article className="panel pad note-card" key={wordKey(n.word)}>
-          <div className="row">
-            <h2 lang="en">{n.word}</h2>
-            <Speak text={n.word} />
-            <button
-              className="icon"
-              aria-label={`${n.word} 수정`}
-              onClick={() => onEdit(n.word)}
-            >
-              <Pencil size={18} />
-            </button>
+          <div className="word-pair">
+            <h2 lang="en">
+              <Selectable heading text={n.word} translation={n.meaningKo} />
+            </h2>
+            {n.meaningKo && <p className="word-meaning muted">{n.meaningKo}</p>}
           </div>
-          {n.meaningKo && <p className="accent font-semibold">{n.meaningKo}</p>}
-          {n.exampleEn ? (
+          {n.exampleEn && (
             <div className="example">
               <p lang="en">
                 <Highlight note={n} />
@@ -120,15 +119,25 @@ export function WordNotes({
               {n.translationKo && (
                 <p className="translation">{n.translationKo}</p>
               )}
-              <div className="example-audio">
-                <Speak text={n.exampleEn} label="예문 듣기" caption="문장" />
-              </div>
             </div>
-          ) : (
-            <button className="textbtn" onClick={() => onEdit(n.word)}>
-              뜻과 예문 채우기 <ChevronRight size={16} />
-            </button>
           )}
+          <div className="example-audio">
+            <Speak text={n.word} caption="단어" />
+            {n.exampleEn ? (
+              <Speak text={n.exampleEn} label="예문 듣기" caption="문장" />
+            ) : (
+              <button className="textbtn" onClick={() => onEdit(n.word)}>
+                뜻과 예문 채우기 <ChevronRight size={16} />
+              </button>
+            )}
+            <button
+              className="icon ml-auto"
+              aria-label={`${n.word} 수정`}
+              onClick={() => onEdit(n.word)}
+            >
+              <Pencil size={18} />
+            </button>
+          </div>
         </article>
       ))}
       {results.length > count && (
@@ -163,11 +172,13 @@ const fieldLabels = {
 
 export function NoteEditor({
   word: initialWord,
+  initialFields,
   original,
   onClose,
   onSaved,
 }: {
   word: string;
+  initialFields?: Partial<Details>;
   original?: WordNote;
   onClose: () => void;
   onSaved: () => void;
@@ -180,7 +191,9 @@ export function NoteEditor({
     [studyWords, book],
   );
   const [word, setWord] = useState(original?.word ?? initialWord);
-  const [fields, setFields] = useState<Partial<Details>>(original ?? {});
+  const [fields, setFields] = useState<Partial<Details>>(
+    original ?? initialFields ?? {},
+  );
   const [index, setIndex] = useState(0);
   const [error, setError] = useState("");
   const [generating, setGenerating] = useState(false);
@@ -309,6 +322,7 @@ export function NoteEditor({
     <Modal
       title={original ? "모르는 단어 수정" : "모르는 단어 등록"}
       onClose={onClose}
+      closeOnBackdropClick={false}
     >
       <form
         className="note-editor"
@@ -333,7 +347,11 @@ export function NoteEditor({
               const next = e.target.value;
               if (wordKey(word) !== wordKey(next)) {
                 setIndex(0);
-                if (generated) setFields({});
+                if (
+                  generated ||
+                  (initialFields && !original && word === initialWord)
+                )
+                  setFields({});
                 setGenerated(null);
               }
               setError("");

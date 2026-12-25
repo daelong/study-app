@@ -54,14 +54,27 @@ createServer(async (req, res) => {
   for await (const chunk of req) raw += chunk;
   const body = raw ? JSON.parse(raw) : {};
   if (pathname === "/auth/v1/token") {
-    const { challenge, owner, course } = challenges.get(body.auth_code) ?? {};
-    challenges.delete(body.auth_code);
-    if (
-      !challenge ||
-      challenge !==
-        createHash("sha256").update(body.code_verifier).digest("base64url")
-    )
-      return send({ error: "bad_code" }, 400);
+    let owner, course;
+    if (q.get("grant_type") === "id_token") {
+      if (
+        body.provider !== "google" ||
+        !body.nonce ||
+        body.id_token !==
+          "mock." + createHash("sha256").update(body.nonce).digest("hex")
+      )
+        return send({ error: "bad_id_token" }, 400);
+      owner = course = account.id;
+    } else {
+      const challenge = challenges.get(body.auth_code);
+      challenges.delete(body.auth_code);
+      if (
+        !challenge?.challenge ||
+        challenge.challenge !==
+          createHash("sha256").update(body.code_verifier).digest("base64url")
+      )
+        return send({ error: "bad_code" }, 400);
+      ({ owner, course } = challenge);
+    }
     const token = randomUUID();
     const user = { ...account, id: owner };
     tokens.set(token, { user, course });

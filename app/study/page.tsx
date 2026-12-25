@@ -10,6 +10,7 @@ import {
   LoaderCircle,
   CircleCheck,
 } from "lucide-react";
+import { Selectable } from "@/components/selectable";
 import { useApp } from "@/components/context";
 import {
   Answer,
@@ -170,7 +171,7 @@ function Card({ session }: { session: Session }) {
   }, [id, s.id]);
   useEffect(() => {
     function keyboard(e: KeyboardEvent) {
-      if (e.altKey || e.metaKey || e.ctrlKey || e.repeat) return;
+      if (e.altKey || e.metaKey || e.ctrlKey || e.repeat || document.querySelector("dialog[open]")) return;
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         e.preventDefault();
         move(e.key === "ArrowRight" ? 1 : -1);
@@ -229,7 +230,7 @@ function Card({ session }: { session: Session }) {
           touch.current = null;
         }}
         onTouchEnd={(e) => {
-          if (!touch.current) return;
+          if (!touch.current || document.querySelector("dialog[open]")) return;
           const t = e.changedTouches[0],
             dx = t.clientX - touch.current.x,
             dy = t.clientY - touch.current.y;
@@ -241,7 +242,7 @@ function Card({ session }: { session: Session }) {
         <div className="wordhead">
           <h1 className="face" ref={face} tabIndex={-1}>
             <span className="word" lang="en">
-              {w.word}
+              <Selectable heading text={w.word} translation={w.meaningsKo.join(" · ")} />
             </span>
             <span className="pos">
               {w.partsOfSpeech.join(", ")}
@@ -252,7 +253,7 @@ function Card({ session }: { session: Session }) {
           <Speak text={w.word} />
         </div>
         <Answer w={w} study />
-        {!previous && <p className="prompt">왼쪽으로 밀면 암기함</p>}
+        {!previous && <p className="prompt">영어를 꾹 눌러 등록·해석 · 왼쪽으로 밀면 암기함</p>}
       </article>
       <div className="controls" aria-busy={busy}>
         {previous && (

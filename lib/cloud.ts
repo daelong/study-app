@@ -30,7 +30,8 @@ import {
   type CacheScope,
 } from "./cloud-cache";
 type Account = { id: string; email: string };
-type Access = { enabled: boolean; user: Account | null };
+export type GoogleLogin = { clientId: string; nonce: string };
+type Access = { enabled: boolean; user: Account | null; google?: GoogleLogin };
 export type Library = Access & {
   local: Snapshot;
   state: Snapshot;

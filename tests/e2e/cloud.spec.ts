@@ -1167,3 +1167,44 @@ test("AI practice lets admins review both subjects and export only approved sets
   expect(JSON.parse(readFileSync(await file.path(), "utf8"))).toEqual([...approvedSets, aiGrammar, aiReading]);
   expect(drafts).toHaveLength(0);
 });
+
+test("AI translation only sends the selected phrase on request and seeds a private note", async ({
+  page,
+}) => {
+  const owner = randomUUID();
+  await page.goto("/");
+  await login(page, owner);
+  await nav(page, "단어장");
+  await button(page, "단어 등록").click();
+  const editor = page.getByRole("dialog");
+  await editor.getByLabel("영어 단어 또는 표현").fill("sketchbook");
+  await editor.getByLabel("영어 예문 선택").fill("I drew a tiny lighthouse in my sketchbook.");
+  await button(page, "저장").click();
+  let calls = 0;
+  await page.route("**/api/examples", (route) => {
+    calls++;
+    expect(route.request().postDataJSON()).toEqual({
+      owner,
+      action: "translate",
+      text: "tiny lighthouse",
+    });
+    return route.fulfill({ json: { translationKo: "작은 등대" } });
+  });
+  const example = page.locator(".example .selectable").first();
+  await example.press("Enter");
+  await button(page, "구간 선택").click();
+  const range = page.locator(".pick-words");
+  await range.getByText("tiny", { exact: true }).click();
+  await range.getByText("lighthouse", { exact: true }).click();
+  expect(calls).toBe(0);
+  await button(page, "선택한 부분 AI 해석").click();
+  await expect(page.locator(".pick-result")).toContainText("작은 등대");
+  await button(page, "모르는 단어로 등록").click();
+  await expect(editor.getByLabel("뜻 선택")).toHaveValue("작은 등대");
+  await expect(editor.getByLabel("영어 단어 또는 표현")).toHaveValue(
+    "tiny lighthouse",
+  );
+  await button(page, "저장").click();
+  await expect(editor).toHaveCount(0);
+  expect(calls).toBe(1);
+});

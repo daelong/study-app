@@ -13,6 +13,7 @@ import {
 import { hasReading } from "@/lib/reading";
 import { useApp } from "./context";
 import { Meter } from "./shared";
+import { Selectable } from "./selectable";
 
 const names = { grammar: "문법", reading: "독해" };
 
@@ -183,7 +184,10 @@ export function Practice<S extends Subject>({ subject, children }: {
         </p>
         <fieldset disabled={busy}>
           <legend lang={subject === "grammar" ? "en" : "ko"}>
-            {graded && subject === "grammar" ? q.prompt.replace("_____", q.choices[q.answer]) : q.prompt}
+            {subject === "grammar" ? (
+              <Selectable text={graded ? q.prompt.replace("_____", q.choices[q.answer]) : q.prompt}
+                translation={graded ? q.translation : null} />
+            ) : q.prompt}
           </legend>
           {q.choices.map((choice, i) => {
             const selected = pick === i;
@@ -193,7 +197,9 @@ export function Practice<S extends Subject>({ subject, children }: {
                 <input type="radio" name={`choice-${itemNumber}`} checked={selected} disabled={graded}
                   onChange={() => setDraft((prior) => ({ ...prior, [part]: i }))} />
                 <span>{i + 1}</span>
-                <span lang={/[가-힣]/.test(choice) ? "ko" : "en"}>{choice}</span>
+                {/[가-힣]/.test(choice)
+                  ? <span lang="ko">{choice}</span>
+                  : <span lang="en"><Selectable text={choice} nested /></span>}
                 {correct && <b>정답</b>}
                 {selected && graded && !correct && <b>내 답</b>}
               </label>

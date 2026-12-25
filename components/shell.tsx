@@ -33,12 +33,13 @@ import {
   SyncPending,
   type SyncView,
 } from "@/lib/rating-sync";
-import { GoogleButton } from "./google-button";
+import { GoogleButton, GoogleSignIn } from "./google-button";
 import { useAccountActions } from "./account";
 import { studyDate, studyOrder, summary, openSession } from "@/lib/engine";
 import { demo } from "@/lib/demo";
 import { hasReading } from "@/lib/reading";
 import { App } from "./context";
+import { TextActions } from "./text-actions";
 import { Welcome } from "./welcome";
 
 const nav = [
@@ -354,7 +355,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     else setColor(next);
   };
   const study = path === "/study" && !!dataset;
-  return (
+  const content = (
     <div
       className="shell"
       data-pending-ratings={waiting}
@@ -495,7 +496,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               이 기기에 {waiting}개 저장됨 · 동기화 재시도
             </button>
           )}
-          {children}
+          <TextActions key={path}>{children}</TextActions>
         </App.Provider>
       )}
       {message && (
@@ -511,5 +512,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </aside>
       )}
     </div>
+  );
+  return (
+    <GoogleSignIn
+      login={library.google}
+      onCredential={(token) => auth("google", token)}
+    >
+      {content}
+    </GoogleSignIn>
   );
 }

@@ -350,3 +350,39 @@ test("blocks an editor that adds a stricter time limit when restoring the target
     review: { changed: ["exampleEn"] },
   });
 });
+
+test("a translation sends just the selected text for one authenticated, quota-limited call", async () => {
+  setup();
+  const request = (text: string, user = owner) =>
+    POST(
+      new Request("http://localhost/api/examples", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "translate", owner: user, text }),
+      }),
+    );
+  for (const bad of [" ", "가나다", "a".repeat(401)])
+    expect((await request(bad)).status).toBe(400);
+  expect((await request("tiny", crypto.randomUUID())).status).toBe(401);
+  expect(rpc).not.toHaveBeenCalled();
+  const result = { translationKo: "작은 등대" };
+  replyWith(result);
+  expect(await (await request("a tiny lighthouse")).json()).toEqual(result);
+  expect(vectorSearch).not.toHaveBeenCalled();
+  expect(rpc).toHaveBeenCalledTimes(1);
+  expect(rpc).toHaveBeenCalledWith("reserve_voca_example");
+  expect(cloud).toHaveBeenCalledTimes(1);
+  const body = JSON.parse(cloud.mock.calls[0][1].body);
+  expect(JSON.parse(body.messages[1].content)).toEqual({
+    text: "a tiny lighthouse",
+  });
+  expect(JSON.stringify(body)).not.toContain(owner);
+  rpc.mockResolvedValueOnce({ data: false });
+  expect((await request("tiny")).status).toBe(429);
+  expect(cloud).toHaveBeenCalledTimes(1);
+  replyWith({ translationKo: "English only" });
+  const invalid = await request("lighthouse");
+  expect(invalid.status).toBe(502);
+  expect(await invalid.json()).toEqual({ error: "invalid_example" });
+  expect(cloud).toHaveBeenCalledTimes(2);
+});

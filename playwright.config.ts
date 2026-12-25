@@ -1,4 +1,21 @@
 import { defineConfig } from "@playwright/test";
+
+function app(port: number, googleClientId = "") {
+  const origin = `http://127.0.0.1:${port}`;
+  return {
+    env: {
+      SUPABASE_URL: "http://127.0.0.1:3169",
+      SUPABASE_PUBLISHABLE_KEY: "sb_publishable_e2e",
+      APP_ORIGIN: origin,
+      GOOGLE_CLIENT_ID: googleClientId,
+      OLLAMA_API_KEY: "",
+    },
+    command: `npm run start -- -H 127.0.0.1 -p ${port}`,
+    url: origin,
+    reuseExistingServer: false,
+  };
+}
+
 export default defineConfig({
   testDir: "tests/e2e",
   timeout: 60000,
@@ -20,16 +37,7 @@ export default defineConfig({
       url: "http://127.0.0.1:3169",
       reuseExistingServer: false,
     },
-    {
-      env: {
-        SUPABASE_URL: "http://127.0.0.1:3169",
-        SUPABASE_PUBLISHABLE_KEY: "sb_publishable_e2e",
-        APP_ORIGIN: "http://127.0.0.1:3168",
-        OLLAMA_API_KEY: "",
-      },
-      command: "npm run start -- -H 127.0.0.1 -p 3168",
-      url: "http://127.0.0.1:3168",
-      reuseExistingServer: false,
-    },
+    app(3168),
+    app(3167, "voca-test.apps.googleusercontent.com"),
   ],
 });

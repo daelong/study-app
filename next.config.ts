@@ -11,6 +11,21 @@ const unusedBinaries = readdirSync(binaries, { recursive: true, encoding: "utf8"
     (!path.startsWith(host) || path.includes("libonnxruntime_providers_")));
 const config: NextConfig = {
   devIndicators: false,
+  async headers() {
+    return [
+      {
+        source: "/:path((?!api/|auth/|_next/).*)",
+        headers: [
+          // Keep the Google account chooser connected to the opener on Safari.
+          {
+            key: "Cross-Origin-Opener-Policy",
+            value: "same-origin-allow-popups",
+          },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+        ],
+      },
+    ];
+  },
   serverExternalPackages: ["onnxruntime-node"],
   outputFileTracingIncludes: {
     // Next matches substrings. Exclude /api/exam/export.

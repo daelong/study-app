@@ -1,4 +1,5 @@
 "use client";
+import { Selectable } from "./selectable";
 import { useApp } from "./context";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -238,7 +239,8 @@ export function Answer({
             )}
           </div>
           <p lang="en">
-            {item.before}{item.phrase && <mark>{item.phrase}</mark>}{item.after}
+            <Selectable text={item.text} translation={item.translation}
+              phrase={item.phrase} phraseStart={item.before.length} meaning={item.meaning} />
           </p>
           {item.translation && <p className="translation">{item.translation}</p>}
           <div className="example-audio">
@@ -274,7 +276,7 @@ export function Answer({
                 <b>교재 {w.exampleEn ? "예문" : "용례"}</b>
                 <Speak text={original} label={w.exampleEn ? "교재 예문 듣기" : "용례 듣기"} />
               </div>
-              <p lang="en">{original}</p>
+              <p lang="en"><Selectable text={original} translation={w.translationKo} /></p>
               {w.translationKo && <p className="muted">{w.translationKo}</p>}
             </div>
           )}
@@ -313,7 +315,7 @@ export function Answer({
                   label={`추가 예문 ${i + 1} 듣기`}
                 />
               </div>
-              <p lang="en">{sense.exampleEn}</p>
+              <p lang="en"><Selectable text={sense.exampleEn} translation={sense.translationKo} /></p>
               {sense.translationKo && (
                 <p className="muted">{sense.translationKo}</p>
               )}
@@ -332,10 +334,12 @@ export function Answer({
 export function Modal({
   title,
   onClose,
+  closeOnBackdropClick = true,
   children,
 }: {
   title: string;
   onClose: () => void;
+  closeOnBackdropClick?: boolean;
   children: React.ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -351,7 +355,7 @@ export function Modal({
       aria-label={title}
       onCancel={onClose}
       onClick={(e) => {
-        if (e.target === dialog.current) onClose();
+        if (closeOnBackdropClick && e.target === e.currentTarget) onClose();
       }}
     >
       <div className="p-5">
