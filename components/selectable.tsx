@@ -92,7 +92,10 @@ export function Selectable({
       onPointerLeave={cancel}
       onPointerUp={cancel}
       onTouchEnd={(event) => {
-        if (!open) event.stopPropagation();
+        if (open) return;
+        // A long press can open a menu button under the finger before release.
+        event.preventDefault();
+        event.stopPropagation();
       }}
       onContextMenu={(event) => {
         if (press.current || !open) event.preventDefault();

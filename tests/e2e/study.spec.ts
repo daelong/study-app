@@ -17,6 +17,26 @@ async function width(page: Page) {
     ),
   ).toBeLessThanOrEqual(0);
 }
+async function checkWordColumns(page: Page) {
+  const rows = page.locator(".word-pair");
+  await expect(rows.first()).toBeVisible();
+  const aligned = await rows.evaluateAll((pairs) =>
+    pairs.every((pair) => {
+      const word = pair.querySelector('[lang="en"]')!.getBoundingClientRect();
+      const meaning = pair
+        .querySelector(".word-meaning")!
+        .getBoundingClientRect();
+      const row = pair.getBoundingClientRect();
+      return (
+        word.right + 16 <= meaning.left &&
+        meaning.left >= row.left + row.width / 2 &&
+        word.top < meaning.bottom &&
+        meaning.top < word.bottom
+      );
+    }),
+  );
+  expect(aligned).toBe(true);
+}
 async function shot(page: Page, name: string) {
   await page.evaluate(() => document.fonts.ready);
   await width(page);
@@ -338,6 +358,7 @@ test("mobile and desktop layout", async ({ page, browserName }) => {
   for (const size of [320, 360, 390, 1280]) {
     await page.setViewportSize({ width: size, height: 844 });
     await width(page);
+    await checkWordColumns(page);
     const tops = await page
       .locator(".filters button")
       .evaluateAll((buttons) =>
@@ -466,6 +487,7 @@ test("personal words stay outside DAY, support suggestions, editing and deletion
   await button(page, "저장").click();
   await expect(dialog).toHaveCount(0);
   await shot(page, browserName + "-notes");
+  await checkWordColumns(page);
   await button(page, "단어 등록").click();
   await button(page, "닫기").click();
   await expect(dialog).toHaveCount(0);
@@ -490,4 +512,19 @@ test("personal words stay outside DAY, support suggestions, editing and deletion
   await button(page, "단어 삭제").click();
   await expect(button(page, "모르는 단어 1")).toBeVisible();
   await expect(page.locator(".note-card")).toContainText("sketchbook");
+  await button(page, "단어 등록").click();
+  await dialog
+    .getByLabel("영어 단어 또는 표현")
+    .fill("intergovernmental cooperation");
+  await dialog
+    .getByLabel("뜻 선택")
+    .fill("정부 간 협력, 지방자치단체 사이의 협력");
+  await button(page, "저장").click();
+  await expect(page.locator(".note-card")).toHaveCount(2);
+  const longNote = page.locator(".note-card").first();
+  const word = await longNote.getByRole("heading").boundingBox();
+  const meaning = await longNote.locator(".word-meaning").boundingBox();
+  expect(meaning!.x).toBeGreaterThan(page.viewportSize()!.width / 2);
+  expect(meaning!.y).toBeGreaterThan(word!.y + word!.height);
+  await shot(page, browserName + "-long-notes");
 });

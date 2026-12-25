@@ -965,20 +965,8 @@ select {
   color: var(--accent);
   flex-shrink: 0;
 }
-.day p,
-.entry p {
+.day p {
   margin-top: 3px;
-}
-.entry {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  flex: 1;
-  text-align: left;
-}
-.entry span {
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
 }
 .modal {
   margin: auto;

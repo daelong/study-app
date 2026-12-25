@@ -105,21 +105,13 @@ export function WordNotes({
       </p>
       {results.slice(0, count).map((n) => (
         <article className="panel pad note-card" key={wordKey(n.word)}>
-          <div className="row">
+          <div className="word-pair">
             <h2 lang="en">
               <Selectable heading text={n.word} translation={n.meaningKo} />
             </h2>
-            <Speak text={n.word} />
-            <button
-              className="icon"
-              aria-label={`${n.word} 수정`}
-              onClick={() => onEdit(n.word)}
-            >
-              <Pencil size={18} />
-            </button>
+            {n.meaningKo && <p className="word-meaning muted">{n.meaningKo}</p>}
           </div>
-          {n.meaningKo && <p className="accent font-semibold">{n.meaningKo}</p>}
-          {n.exampleEn ? (
+          {n.exampleEn && (
             <div className="example">
               <p lang="en">
                 <Highlight note={n} />
@@ -127,15 +119,25 @@ export function WordNotes({
               {n.translationKo && (
                 <p className="translation">{n.translationKo}</p>
               )}
-              <div className="example-audio">
-                <Speak text={n.exampleEn} label="예문 듣기" caption="문장" />
-              </div>
             </div>
-          ) : (
-            <button className="textbtn" onClick={() => onEdit(n.word)}>
-              뜻과 예문 채우기 <ChevronRight size={16} />
-            </button>
           )}
+          <div className="example-audio">
+            <Speak text={n.word} caption="단어" />
+            {n.exampleEn ? (
+              <Speak text={n.exampleEn} label="예문 듣기" caption="문장" />
+            ) : (
+              <button className="textbtn" onClick={() => onEdit(n.word)}>
+                뜻과 예문 채우기 <ChevronRight size={16} />
+              </button>
+            )}
+            <button
+              className="icon ml-auto"
+              aria-label={`${n.word} 수정`}
+              onClick={() => onEdit(n.word)}
+            >
+              <Pencil size={18} />
+            </button>
+          </div>
         </article>
       ))}
       {results.length > count && (

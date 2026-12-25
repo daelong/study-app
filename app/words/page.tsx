@@ -168,12 +168,19 @@ function DayWords({ onAdd }: { onAdd: (word: string) => void }) {
       <section className="panel listing">
         {results.slice(current * 20, current * 20 + 20).map((w) => (
           <div className="line row" key={w.id}>
-            <button className="entry" onClick={() => open(w)}>
-              <span className="muted">{w.id}</span>
-              <div>
-                <b lang="en"><Selectable nested heading text={w.word} translation={w.meaningsKo.join(" · ")} /></b>
-                <p className="muted">{w.meaningsKo.join(" · ")}</p>
-              </div>
+            <button className="entry word-pair" onClick={() => open(w)}>
+              <span className="entry-label">
+                <span className="entry-number muted">{w.id}</span>
+                <b lang="en">
+                  <Selectable
+                    nested
+                    heading
+                    text={w.word}
+                    translation={w.meaningsKo.join(" · ")}
+                  />
+                </b>
+              </span>
+              <span className="word-meaning muted">{w.meaningsKo.join(" · ")}</span>
             </button>
             <Bookmark id={w.id} />
           </div>
