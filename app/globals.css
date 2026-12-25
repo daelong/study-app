@@ -685,12 +685,15 @@ nav svg {
   font-size: 13px;
 }
 .answer {
-  margin-bottom: 12px;
+  max-width: 50%;
+  margin: 0 0 16px auto;
+  text-align: right;
+  text-wrap: balance;
   animation: appear 0.16s ease-out;
 }
 .answer h2 {
-  font-size: 20px;
-  font-weight: 710;
+  font-size: 18px;
+  font-weight: 650;
   line-height: 1.45;
   display: block;
 }

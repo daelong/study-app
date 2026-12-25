@@ -38,6 +38,16 @@ async function checkWordColumns(page: Page) {
   );
   expect(aligned).toBe(true);
 }
+async function checkMeaningOnRight(page: Page) {
+  const answer = page.locator(".example .answer").first();
+  await expect(answer).toBeVisible();
+  await expect(answer).toHaveCSS("text-align", "right");
+  const gap = await answer.evaluate((element) => {
+    const example = element.parentElement!.getBoundingClientRect();
+    return element.getBoundingClientRect().left - (example.left + example.width / 2);
+  });
+  expect(gap).toBeGreaterThanOrEqual(-1);
+}
 async function shot(page: Page, name: string) {
   await page.evaluate(() => document.fonts.ready);
   await width(page);
@@ -307,6 +317,7 @@ test("ten sample cards: show translations, swipe, navigate, resume and practise 
   await expect(page.locator(".example p[lang]")).toHaveText(demo.words[0].exampleEn!);
   await expect(page.locator(".example mark")).toHaveText("in my sketchbook");
   await expect(page.locator(".answer h2")).toHaveText("스케치북");
+  await checkMeaningOnRight(page);
   await expect(page.locator(".answer h2 + p")).toContainText("내 스케치북에");
   await expect(page.locator(".answer p")).toHaveCSS("font-size", "14px");
   await expect(page.locator(".example p[lang] + .translation")).toHaveText(demo.words[0].translationKo!);
@@ -424,6 +435,7 @@ test("local word and sentence playback respects speed, card actions and closing 
   await expect(button(page, "0.8배")).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("link", { name: "단어장", exact: true }).click();
   await page.locator(".entry").first().tap();
+  await checkMeaningOnRight(page);
   await button(page, "영어 발음 듣기").tap();
   await expect(body).toHaveAttribute("data-spoken", "en-US true 0.8");
   await button(page, "예문 듣기").tap();
