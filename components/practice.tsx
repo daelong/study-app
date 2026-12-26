@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BookOpen, ChevronLeft, ChevronRight, NotebookPen, RotateCcw, Sparkles } from "lucide-react";
 import type { Lesson } from "@/app/grammar/lesson";
+import type { GrammarPoint } from "@/app/grammar/bank";
 import type { readingQuestions } from "@/app/reading/bank";
 import { mutationHeaders } from "@/lib/cloud";
 import {
@@ -18,7 +19,7 @@ import { Selectable } from "./selectable";
 const names = { grammar: "문법", reading: "독해" };
 
 type Exercises = {
-  grammar: Question & { lesson?: Lesson };
+  grammar: Question & { lesson?: Lesson; point?: GrammarPoint };
   reading: ReturnType<typeof readingQuestions>[number];
 };
 
@@ -53,9 +54,10 @@ function usePracticeDay<Q>(body: string | null) {
   return { data: result?.body === body ? result.data : undefined, reload };
 }
 
-export function Practice<S extends Subject>({ subject, children }: {
+export function Practice<S extends Subject>({ subject, children, afterGrade }: {
   subject: S;
-  children: (question: Exercises[S], graded: boolean) => ReactNode;
+  children: (items: Exercises[S][], graded: boolean) => ReactNode;
+  afterGrade?: (question: Exercises[S]) => ReactNode;
 }) {
   type Q = Exercises[S] & { part?: number; parts?: number };
   const { dataset, account, profile, busy, save } = useApp();
@@ -211,6 +213,7 @@ export function Practice<S extends Subject>({ subject, children }: {
             <strong>{pick === q.answer ? "맞았어요" : "틀렸어요"} · 정답 {q.answer + 1}번</strong>
             {q.translation && <p>{q.translation}</p>}
             <p>{q.explanation}</p>
+            {afterGrade?.(q)}
           </div>
         )}
       </section>
@@ -275,7 +278,7 @@ export function Practice<S extends Subject>({ subject, children }: {
           </details>
         </section>
       )}
-      {children(items[0], graded)}
+      {children(items, graded)}
       <div className="questions">{items.map(renderQuestion)}</div>
       {complete && graded && review === null && (
         <p className="accent text-center font-semibold">{name} {total.toLocaleString("ko-KR")}문제를 모두 풀었어요.</p>

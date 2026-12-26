@@ -77,7 +77,7 @@ async function jump(page: Page, number: number, range = String(number)) {
   await expect(page.locator("summary strong")).toHaveText("문제 " + range);
 }
 
-test("grammar saves each question, and correcting a review keeps the original grade", async ({ page }) => {
+test("grammar saves each question, and correcting a review keeps the original grade", async ({ page, browserName }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await page.goto("/");
   await button(page, "샘플 단어 10개로 체험하기").click();
@@ -86,13 +86,18 @@ test("grammar saves each question, and correcting a review keeps the original gr
   await expect(page.locator(".grammar-example mark")).toHaveText("changes");
   await expect(page.locator(".syntax small")).toHaveText(["수식어", "주어", "동사", "목적어"]);
   await expect(button(page, "채점하고 해설 보기")).toBeDisabled();
+  const related = page.locator(".related-grammar");
+  await expect(related).toHaveCount(0);
   await grade(page, 0);
   await expect(page.locator(".reason")).toContainText("스케치북");
+  await expect(related).toContainText("주어와 동사 찾기");
   await width(page);
   await page.reload();
   await expect(page.locator("label.miss input")).toBeChecked();
   await button(page, "오답 노트 1").click();
+  await expect(related).toHaveCount(0);
   await grade(page, 1);
+  await expect(related).toContainText("주어와 동사 찾기");
   await expect(page.locator(".reason")).toContainText("맞았어요");
   await button(page, "문법으로 돌아가기").click();
   await expect(button(page, "오답 노트 0")).toBeVisible();
@@ -105,8 +110,33 @@ test("grammar saves each question, and correcting a review keeps the original gr
   await expect(page.locator("summary strong")).toHaveText("문제 2");
   await expect(page.locator("input:checked")).toHaveCount(0);
   await jump(page, 6);
+  await expect(related).toHaveCount(0);
   await grade(page, 0);
+  await expect(related).toContainText("주어와 동사 사이의 수식어");
+  await expect(related.getByRole("link")).toHaveAttribute("href", "/grammar/concepts?lesson=16");
+  await shot(page, browserName + "-grammar-related");
+  await related.getByRole("link").click();
+  await expect(page.locator("main")).toContainText("주어와 동사 사이의 수식어");
+});
+
+test("reading underlines both expressions even when opening the second shared question", async ({ page, browserName }) => {
+  await page.goto("/");
+  await button(page, "샘플 단어 10개로 체험하기").click();
+  await page.getByRole("link", { name: "독해", exact: true }).click();
+  const targets = page.locator(".passage u");
+  await expect(targets).toHaveCount(0);
+  await jump(page, 9, "8~9");
+  await expect(targets).toHaveText(["read the entry back", "appendix"]);
+  await expect(targets.first()).toHaveCSS("text-decoration-line", "underline");
+  await page.locator(".passage").evaluate((passage) => passage.scrollIntoView({ block: "center" }));
+  await expect(targets.last()).toBeInViewport();
   await width(page);
+  if (process.env.CAPTURE)
+    await page.screenshot({ path: "tmp/" + browserName + "-reading-targets.png" });
+  await grade(page, 0, 0);
+  await expect(targets).toHaveCount(2);
+  await jump(page, 10);
+  await expect(targets).toHaveCount(0);
 });
 
 test("grammar concepts navigate independently and link to the matching practice without grading", async ({ page }) => {
@@ -668,6 +698,25 @@ test("personal words stay outside DAY, support suggestions, editing and deletion
     .fill("우리가 만난 건 순전히 뜻밖의 행운이었다.");
   await button(page, "저장").click();
   await expect(dialog).toHaveCount(0);
+  const sketch = page.getByRole("group", { name: "sketchbook 암기 상태" });
+  const hard = sketch.getByRole("button", { name: "애매함" });
+  const good = sketch.getByRole("button", { name: "암기함" });
+  await hard.click();
+  await expect(hard).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".note-card h2")).toHaveText(["serendipity", "sketchbook"]);
+  const filters = page.getByRole("group", { name: "모르는 단어 필터" });
+  await filters.getByRole("button", { name: /애매함/ }).click();
+  await expect(page.locator(".note-card")).toHaveCount(1);
+  await good.click();
+  await expect(page.locator(".note-card")).toHaveCount(0);
+  await filters.getByRole("button", { name: /암기함/ }).click();
+  await expect(good).toHaveAttribute("aria-pressed", "true");
+  await good.click();
+  await expect(page.locator(".note-card")).toHaveCount(0);
+  await filters.getByRole("button", { name: /전체/ }).click();
+  await expect(good).toHaveAttribute("aria-pressed", "false");
+  await hard.click();
+  await expect(hard).toHaveAttribute("aria-pressed", "true");
   await shot(page, browserName + "-notes");
   await checkWordColumns(page);
   await button(page, "단어 등록").click();
@@ -686,6 +735,7 @@ test("personal words stay outside DAY, support suggestions, editing and deletion
   await page.reload();
   await page.getByRole("link", { name: "단어장", exact: true }).click();
   await button(page, "모르는 단어 2").click();
+  await expect(hard).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("searchbox").fill("뜻밖");
   await expect(page.locator(".note-card")).toHaveCount(1);
   await expect(page.locator(".note-card mark")).toHaveText("serendipity");

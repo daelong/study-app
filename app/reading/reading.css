@@ -73,6 +73,11 @@
   word-break: normal;
   white-space: pre-line;
 }
+.reading .passage u {
+  text-decoration: underline var(--accent) 2px;
+  text-underline-offset: 0.22em;
+  text-decoration-skip-ink: none;
+}
 .reading .interpretation,
 .reading .reason {
   margin-top: 18px;

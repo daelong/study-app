@@ -52,6 +52,7 @@ export const wordNote = exampleRequest
   .extend({
     exampleEn: field(noteLimits.sentence),
     translationKo: field(noteLimits.sentence),
+    rating: z.enum(["hard", "good", "unrated"]).optional(),
   })
   .refine((n) => !n.translationKo || n.exampleEn);
 export type WordNote = z.infer<typeof wordNote>;

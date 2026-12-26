@@ -303,10 +303,18 @@ begin
   v:=public.commit_voca_settings(k2,(v->>'revision')::uuid,'{"kind":"note","original":null,"changes":
     {"word":"test","meaningKo":"","exampleEn":"","translationKo":""}}');
   v:=public.commit_voca_settings(k2,(v->>'revision')::uuid,
+    '{"kind":"note","original":"Take off","changes":{"rating":"hard"}}');
+  if public.voca_changes(k2,null,0)#>>'{profile,settings,wordNotes,1,rating}' is distinct from 'hard'
+    then raise exception 'rating must preserve note order'; end if;
+  v:=public.commit_voca_settings(k2,(v->>'revision')::uuid,
+    '{"kind":"note","original":"Take off","changes":{"rating":"unrated"}}');
+  v:=public.commit_voca_settings(k2,(v->>'revision')::uuid,
+    '{"kind":"note","original":"Take off","changes":{"rating":"good"}}');
+  v:=public.commit_voca_settings(k2,(v->>'revision')::uuid,
     '{"kind":"note","original":"Take off","changes":{"word":"take off","translationKo":"우리는 이륙한다."}}');
   rev:=(v->>'revision')::uuid;
   if public.voca_changes(k2,null,0)#>'{profile,settings,wordNotes,0}' is distinct from
-    '{"word":"take off","meaningKo":"이륙하다","exampleEn":"We take off.","translationKo":"우리는 이륙한다."}'::jsonb
+    '{"word":"take off","meaningKo":"이륙하다","exampleEn":"We take off.","translationKo":"우리는 이륙한다.","rating":"good"}'::jsonb
     then raise exception 'partial note update'; end if;
   for change in select value from jsonb_array_elements('[
     {"kind":"reset","profile":{}},
@@ -317,6 +325,8 @@ begin
     {"kind":"settings","changes":{"theme":null}},
     {"kind":"note","original":null,"changes":{"word":"incomplete"}},
     {"kind":"note","original":"test","changes":{}},
+    {"kind":"note","original":"test","changes":{"rating":"again"}},
+    {"kind":"note","original":"test","changes":{"rating":null}},
     {"kind":"note","original":"test","changes":{"word":"TAKE  OFF"}},
     {"kind":"note","original":"test","changes":{"translationKo":"예문 없음"}},
     {"kind":"note","original":"test","changes":{"profile":{}}}
@@ -342,7 +352,7 @@ begin
     or v->'profile' is distinct from '{"active":null,"sessions":{},"bookmarks":[],"settings":{
       "goal":30,"speed":1.2,"startDay":150,"theme":"dark","practiceAnswers":{},"practiceNext":{},
       "grammarReviewIds":[],"readingReviewIds":[],"wordNotes":[
-        {"word":"take off","meaningKo":"이륙하다","exampleEn":"We take off.","translationKo":"우리는 이륙한다."}]}}'::jsonb
+        {"word":"take off","meaningKo":"이륙하다","exampleEn":"We take off.","translationKo":"우리는 이륙한다.","rating":"good"}]}}'::jsonb
     then raise exception 'reset preservation'; end if;
   rev:=(v->>'revision')::uuid;
   begin

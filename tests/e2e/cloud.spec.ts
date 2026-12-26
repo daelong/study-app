@@ -697,6 +697,8 @@ test("settings, personal words and reset send only the changed fields", async ({
   await button(page, "assiduous 수정").click();
   await button(page, "저장").click();
   await expect(dialog).toBeHidden();
+  await button(page, "암기함").click();
+  await expect(button(page, "암기함")).toHaveAttribute("aria-pressed", "true");
   await button(page, "assiduous 수정").click();
   await dialog.getByLabel("뜻 선택").fill("성실한");
   await button(page, "저장").click();
@@ -714,7 +716,7 @@ test("settings, personal words and reset send only the changed fields", async ({
   expect(reset.packed).toEqual([]);
   expect(reset.profile.bookmarks).toEqual([]);
   expect(reset.profile.settings).toMatchObject({
-    goal: 30, speed: 1.2, wordNotes: [{ ...note, meaningKo: "성실한" }],
+    goal: 30, speed: 1.2, wordNotes: [{ ...note, meaningKo: "성실한", rating: "good" }],
   });
   await nav(page, "단어장");
   await button(page, "모르는 단어 1").click();
@@ -729,6 +731,7 @@ test("settings, personal words and reset send only the changed fields", async ({
     { ...base, kind: "settings", changes: { speed: 1.2 } },
     { ...base, kind: "settings", changes: { goal: 30 } },
     { ...base, kind: "note", original: null, changes: note },
+    { ...base, kind: "note", original: note.word, changes: { rating: "good" } },
     { ...base, kind: "note", original: note.word, changes: { meaningKo: "성실한" } },
     { ...base, kind: "reset" },
     { ...base, kind: "note", original: note.word, changes: null },
@@ -737,9 +740,10 @@ test("settings, personal words and reset send only the changed fields", async ({
   for (const data of [
     { ...writes[0], changes: { practiceAnswers: {} } },
     { ...writes[2], changes: { word: note.word } },
-    { ...writes[4], profile: emptyProfile() },
+    { ...writes[3], changes: { rating: "again" } },
+    { ...writes[5], profile: emptyProfile() },
   ]) expect((await page.request.put("/api/study", { headers, data })).status()).toBe(400);
-  expect((await page.request.put("/api/study", { headers, data: writes[4] })).status()).toBe(409);
+  expect((await page.request.put("/api/study", { headers, data: writes[5] })).status()).toBe(409);
 });
 
 async function journalInfo(page: Page) {
@@ -1149,6 +1153,8 @@ test("AI practice lets admins review both subjects and export only approved sets
   await expect(exportFile).toHaveCount(0);
   await button(page, "제외하고 다시 만들기").click();
   await expect(page.locator(".passage")).toHaveText(aiGrammar.passage);
+  await expect(page.locator(".reason")).toContainText(aiGrammar.translation);
+  await expect(page.locator(".reason")).toContainText("관련 문법과 정답 해설");
   await expect(page.locator(".reason")).toContainText(aiGrammar.questions[0].explanation);
   await expect(page.getByText(/참고한 기출 문항/)).toContainText(aiGrammar.references[0]);
   await approve.click();

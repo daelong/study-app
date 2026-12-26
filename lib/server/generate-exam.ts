@@ -41,7 +41,9 @@ export async function generateExam(
   if (!source.data) return { error: source.error };
   const { genre, summary, structure, questions } = source.data;
   const blueprint = questions.map(({ skill, clue }) => ({ skill, clue }));
-  const task = directions[kind];
+  const task = directions[kind] + (subject === "grammar"
+    ? " In the Korean explanation, name the tested grammar rule, quote the correct construction from this sentence and show how to interpret it in the Korean translation."
+    : "");
   const result = await askOllama(examDraft, instruction + "\n" + task,
     { subject, kind, topic, genre, summary, structure, skills: blueprint }, options, 0.7, 2900);
   if (!result.data) return { error: result.error };

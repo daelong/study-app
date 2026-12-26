@@ -7,6 +7,8 @@ import { ChevronLeft, ChevronRight, Download, Sparkles } from "lucide-react";
 import { examKinds, examSet, type ExamSet } from "@/lib/ai-practice";
 import { mutationHeaders } from "@/lib/cloud";
 import type { Subject } from "@/lib/practice";
+import { markedPassage, readingTargets, targetRanges } from "@/lib/reading";
+import { Selectable } from "./selectable";
 import { useApp } from "./context";
 import "@/app/reading/reading.css";
 
@@ -265,6 +267,9 @@ function Exercise({ item, reviewing }: { item: ExamSet; reviewing: boolean }) {
   const result = useRef<HTMLDivElement>(null);
   const ready = item.questions.every((_, i) => picks[i] != null);
   const paired = item.questions.length === 2;
+  const passage = item.references.some((ref) => ref.endsWith("· 문맥 어휘"))
+    ? markedPassage(item.passage)
+    : { text: item.passage, ranges: targetRanges(item.passage, readingTargets(item.questions)) };
   function grade() {
     if (!ready) return;
     setGraded(true);
@@ -277,7 +282,11 @@ function Exercise({ item, reviewing }: { item: ExamSet; reviewing: boolean }) {
     <div className="reading space-y-4">
       <section className="panel pad">
         <h2 className="accent text-sm">{item.kind}</h2>
-        <p lang="en" className="passage">{item.passage}</p>
+        <p lang="en" className="passage">
+          {item.subject === "reading"
+            ? <Selectable text={passage.text} underline={passage.ranges} />
+            : item.passage}
+        </p>
       </section>
       <div className="questions">
         {item.questions.map((question, n) => (
@@ -306,6 +315,13 @@ function Exercise({ item, reviewing }: { item: ExamSet; reviewing: boolean }) {
                   {!reviewing && (picks[n] === question.answer ? "맞았어요 · " : "틀렸어요 · ")}
                   정답 {question.answer + 1}번
                 </strong>
+                {item.subject === "grammar" && (
+                  <>
+                    <h3 className="pt-2">전체 해석</h3>
+                    <p>{item.translation}</p>
+                    <h3 className="accent pt-2">관련 문법과 정답 해설</h3>
+                  </>
+                )}
                 <p>{question.explanation}</p>
               </div>
             )}
@@ -314,8 +330,12 @@ function Exercise({ item, reviewing }: { item: ExamSet; reviewing: boolean }) {
       </div>
       {graded ? (
         <section className="panel pad space-y-2">
-          <h2>전체 해석</h2>
-          <p className="whitespace-pre-line leading-relaxed">{item.translation}</p>
+          {item.subject === "reading" && (
+            <>
+              <h2>전체 해석</h2>
+              <p className="whitespace-pre-line leading-relaxed">{item.translation}</p>
+            </>
+          )}
           <p className="muted pt-2 text-sm">참고한 기출 문항 · {item.references.join(", ")}</p>
         </section>
       ) : (

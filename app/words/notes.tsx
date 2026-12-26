@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BookPlus,
+  Check,
   ChevronRight,
   Pencil,
   Search,
@@ -14,6 +15,7 @@ import { useApp } from "@/components/context";
 import { Modal, Speak } from "@/components/shared";
 import { mutationHeaders } from "@/lib/cloud";
 import { noteSuggestions } from "@/lib/expressions";
+import { ratingLabels } from "@/lib/schema";
 import {
   exampleRequest,
   reviewedExample,
@@ -43,6 +45,10 @@ function Highlight({ note }: { note: WordNote }) {
   );
 }
 
+const noteRatings = ["hard", "good"] as const;
+type NoteRating = (typeof noteRatings)[number];
+const fullMessage = "모르는 단어 저장 공간이 가득 찼어요. 기존 단어를 정리하거나 예문을 줄여 주세요.";
+
 export function WordNotes({
   notes,
   onEdit,
@@ -50,16 +56,31 @@ export function WordNotes({
   notes: WordNote[];
   onEdit: (word: string) => void;
 }) {
+  const { profile, save, busy, notice } = useApp();
   const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<NoteRating | "all">("all");
   const [count, setCount] = useState(20);
   const search = wordKey(query);
-  const results = notes.filter(
+  const matching = notes.filter(
     (n) =>
       !search ||
       wordKey(
         [n.word, n.meaningKo, n.exampleEn, n.translationKo].join(" "),
       ).includes(search),
   );
+  const results = filter === "all" ? matching : matching.filter((n) => n.rating === filter);
+
+  function rate(note: WordNote, value: NoteRating) {
+    if (busy) return;
+    const rating = note.rating === value ? "unrated" : value;
+    const updated = notes.map((n): WordNote => n === note ? { ...n, rating } : n);
+    if (!wordNotes.safeParse(updated).success) return notice(fullMessage);
+    void save({
+      kind: "note", original: note.word, changes: { rating },
+      profile: { ...profile, settings: { ...profile.settings, wordNotes: updated } },
+    });
+  }
+
   if (!notes.length)
     return (
       <section className="panel pad center note-empty">
@@ -98,10 +119,21 @@ export function WordNotes({
           </button>
         )}
       </div>
+      <div className="filters note-filters" role="group" aria-label="모르는 단어 필터">
+        {(["all", ...noteRatings] as const).map((value) => (
+          <button key={value} aria-pressed={filter === value}
+            onClick={() => { setFilter(value); setCount(20); }}>
+            {value === "all" ? "전체" : ratingLabels[value]}
+            <span>{value === "all" ? matching.length : matching.filter((n) => n.rating === value).length}</span>
+          </button>
+        ))}
+      </div>
       <p className="muted text-sm" aria-live="polite">
         {query
           ? `검색 결과 ${results.length}개`
-          : "DAY 진도와 복습 일정에 포함되지 않아요."}
+          : !results.length && filter !== "all"
+            ? `‘${ratingLabels[filter]}’으로 표시한 단어가 없어요.`
+            : "DAY 진도와 복습 일정에 포함되지 않아요."}
       </p>
       {results.slice(0, count).map((n) => (
         <article className="panel pad note-card" key={wordKey(n.word)}>
@@ -137,6 +169,15 @@ export function WordNotes({
             >
               <Pencil size={18} />
             </button>
+          </div>
+          <div className="ratings" role="group" aria-label={`${n.word} 암기 상태`}>
+            {noteRatings.map((rating) => (
+              <button key={rating} className={rating} disabled={busy}
+                aria-pressed={n.rating === rating} onClick={() => rate(n, rating)}>
+                {n.rating === rating && <Check size={17} aria-hidden />}
+                {ratingLabels[rating]}
+              </button>
+            ))}
           </div>
         </article>
       ))}
@@ -284,6 +325,7 @@ export function NoteEditor({
         meaningKo,
         exampleEn,
         translationKo,
+        ...(original?.rating && { rating: original.rating }),
       });
       if (!result.success) {
         setError(
@@ -299,9 +341,7 @@ export function NoteEditor({
       if (!Object.keys(changes).length) return onSaved();
       remaining.unshift(result.data);
       if (!wordNotes.safeParse(remaining).success) {
-        setError(
-          "모르는 단어 저장 공간이 가득 찼어요. 기존 단어를 정리하거나 예문을 줄여 주세요.",
-        );
+        setError(fullMessage);
         return;
       }
     }

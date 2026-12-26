@@ -174,8 +174,12 @@ createServer(async (req, res) => {
         const notes = settings.wordNotes ?? [];
         const prior = notes.find((note) => note.word === original);
         if (original !== null && !prior) return send({ code: "PT409" }, 409);
-        settings.wordNotes = notes.filter((note) => note !== prior);
-        if (changes !== null) settings.wordNotes.unshift({ ...prior, ...changes });
+        if (prior && changes?.rating && Object.keys(changes).length === 1) {
+          prior.rating = changes.rating;
+        } else {
+          settings.wordNotes = notes.filter((note) => note !== prior);
+          if (changes !== null) settings.wordNotes.unshift({ ...prior, ...changes });
+        }
       } else if (kind === "reset") {
         Object.assign(settings, {
           practiceAnswers: {}, practiceNext: {}, grammarReviewIds: [], readingReviewIds: [],

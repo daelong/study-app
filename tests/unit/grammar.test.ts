@@ -4,6 +4,7 @@ import { chapters, practiceStart } from "../../app/grammar/concepts/catalog";
 import explanations from "../../app/grammar/concepts/explanations.json";
 import lessons from "../../lib/server/grammar/lessons.json";
 import questions from "../../lib/server/grammar/questions.json";
+import related from "../../lib/server/grammar/related.json";
 import sample from "../../app/grammar/sample.json";
 import passages from "../../lib/server/reading/passages.json";
 import samplePassage from "../../app/reading/sample.json";
@@ -14,6 +15,23 @@ import { readBackup } from "../../lib/engine";
 
 test("grammar JSON has 3,000 questions in the saved practice order", () => {
   expect(questions.map((item) => item.number)).toEqual(Array.from({ length: 3000 }, (_, i) => i + 1));
+});
+
+test("each mixed grammar item has its own review rule and the original lesson links stay intact", () => {
+  const numbers = related.flatMap((entry) => entry.numbers).sort((a, b) => a - b);
+  expect(numbers).toEqual(questions.filter((_, i) => i % 20 >= 5).map((q) => q.number));
+  for (const { day } of lessons) {
+    for (const q of grammarQuestions(day, false)) {
+      const point = q.lesson ?? q.point;
+      expect(point?.title).toMatch(/[가-힣]/);
+      expect(point?.rule).toMatch(/[가-힣]/);
+      if (point?.day) expect(lessons[point.day - 1].title).toBe(point.title);
+    }
+  }
+  const trial = grammarQuestions(1, true);
+  expect(trial[5].point?.day).toBe(16);
+  expect(trial[6].point?.title).toBe("완료 수동태");
+  expect(trial[11].point?.rule).toContain("one");
 });
 
 test("grammar has 150 DAYs with examples, annotated reading excerpts and 750 unique items", () => {

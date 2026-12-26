@@ -28,10 +28,24 @@ function renderWords(text: string, base = 0) {
   return [...children, text.slice(cursor)];
 }
 
+type Range = { start: number; end: number };
+
+function renderPassage(text: string, ranges: readonly Range[]) {
+  const children: ReactNode[] = [];
+  let cursor = 0;
+  for (const { start, end } of ranges) {
+    children.push(renderWords(text.slice(cursor, start), cursor));
+    children.push(<u key={start}>{renderWords(text.slice(start, end), start)}</u>);
+    cursor = end;
+  }
+  return [...children, renderWords(text.slice(cursor), cursor)];
+}
+
 export function Selectable({
   nested,
+  underline,
   ...source
-}: TextSource & { nested?: boolean }) {
+}: TextSource & { nested?: boolean; underline?: readonly Range[] }) {
   const open = useContext(PickText);
   const { text, phrase } = source;
   const start = source.phraseStart ?? (phrase ? text.indexOf(phrase) : -1);
@@ -136,6 +150,8 @@ export function Selectable({
           <mark>{renderWords(text.slice(start, end), start)}</mark>
           {renderWords(text.slice(end), end)}
         </>
+      ) : underline?.length ? (
+        renderPassage(text, underline)
       ) : (
         renderWords(text)
       )}

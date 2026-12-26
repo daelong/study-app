@@ -107,6 +107,19 @@ test.describe("touch selection", () => {
     await expect(page.locator(".note-card")).toContainText("등대");
   });
 
+  test("holding a word inside a context underline picks the right offset", async ({ page }) => {
+    await start(page, "독해");
+    await page.locator(".practice-progress summary").click();
+    await page.getByLabel("문제 번호").fill("3");
+    await button(page, "이동").click();
+    const target = page.locator(".passage u");
+    await expect(target).toHaveText("secure your reservation");
+    await hold(page, target.getByText("reservation", { exact: true }));
+    await expect(page.locator(".pick-preview")).toHaveText("reservation");
+    await button(page, "모르는 단어로 등록").tap();
+    await expect(page.getByLabel("영어 단어 또는 표현")).toHaveValue("reservation");
+  });
+
   test("translates just the pressed reading sentence and keeps the quiz unchanged", async ({
     page,
     browserName,

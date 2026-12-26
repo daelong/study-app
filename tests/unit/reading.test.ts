@@ -3,7 +3,8 @@ import groups from "../../lib/server/reading/passages.json";
 import sample from "../../app/reading/sample.json";
 import { demo } from "../../lib/demo";
 import grade9 from "../../lib/grade9-order.json";
-import { hasReading, passageWords } from "../../lib/reading";
+import { hasReading, markedPassage, passageWords, readingTargets, targetRanges } from "../../lib/reading";
+import { readingLines } from "../../lib/text-selection";
 import { emptyProfile } from "../../lib/schema";
 import { cloudRecord } from "../../lib/cloud-schema";
 import { readBackup } from "../../lib/engine";
@@ -29,6 +30,31 @@ test("each group starts with its own translated passage and two four-choice ques
       if (q.type === "빈칸 추론") expect(item.passage).toContain("___");
     }
   }
+});
+
+test("each quoted context target is underlined once across the shared passage", () => {
+  let count = 0;
+  for (const { day, passages } of groups) {
+    for (const [index, { passage, translation, questions }] of passages.entries()) {
+      const expected = questions.filter((q) => q.type === "문맥 어휘")
+        .flatMap((q) => Array.from(q.prompt.matchAll(/‘([^’]+)’/g), (m) => m[1].toLowerCase()));
+      const targets = readingTargets(questions);
+      const actual = readingLines(day, passage, translation, index).flatMap(({ text }) =>
+        targetRanges(text, targets).map(({ start, end }) => text.slice(start, end).toLowerCase()));
+      expect(actual.sort()).toEqual(expected.sort());
+      count += actual.length;
+    }
+  }
+  expect(count).toBe(646);
+});
+
+test("underline complete phrases and preserve offsets after AI markup is removed", () => {
+  const targets = readingTargets([{ prompt: "‘fine’의 의미는?" }, { prompt: "“take off”의 의미는?" }]);
+  const sentence = "Refine a fine plan and TAKE  OFF.";
+  expect(targetRanges(sentence, targets).map((r) => sentence.slice(r.start, r.end))).toEqual(["fine", "TAKE  OFF"]);
+  const { text, ranges } = markedPassage("First [take off], then [land] and take off.");
+  expect(text).toBe("First take off, then land and take off.");
+  expect(ranges.map((r) => text.slice(r.start, r.end))).toEqual(["take off", "land"]);
 });
 
 test("only the matching edition and the separate sample offer reading practice", () => {

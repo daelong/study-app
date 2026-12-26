@@ -87,6 +87,30 @@
 .note-card .example-audio {
   margin: 6px -10px -6px;
 }
+.filters.note-filters {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.note-filters button {
+  padding-inline: 0;
+}
+.note-filters span {
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+}
+.note-card .ratings {
+  grid-template-columns: 1fr 1fr;
+  margin-top: 14px;
+}
+.note-card .ratings button {
+  min-height: 44px;
+  font-size: 15px;
+  border-radius: 12px;
+}
+.note-card .ratings [aria-pressed="false"] {
+  color: var(--sub);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
 .note-editor {
   display: grid;
   gap: 14px;

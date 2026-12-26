@@ -25,10 +25,12 @@ test("the notebook survives backup and sync without changing DAY queues", () => 
   };
   expect(readBackup(backup).profile.settings.wordNotes).toBeUndefined();
   const before = newQueue(demo.words, {}, profile.settings, 0);
-  profile.settings.wordNotes = [note];
-  expect(cloudRecord.parse(backup).profile).toEqual(profile);
-  expect(readBackup(backup).profile).toEqual(profile);
-  expect(newQueue(demo.words, {}, profile.settings, 0)).toEqual(before);
+  for (const entry of [note, { ...note, rating: "hard" }, { ...note, rating: "good" }, { ...note, rating: "unrated" }] as const) {
+    profile.settings.wordNotes = [entry];
+    expect(cloudRecord.parse(backup).profile).toEqual(profile);
+    expect(readBackup(backup).profile).toEqual(profile);
+    expect(newQueue(demo.words, {}, profile.settings, 0)).toEqual(before);
+  }
 });
 
 test("invalid, oversized, and duplicate entries cannot break a profile", () => {
@@ -37,6 +39,7 @@ test("invalid, oversized, and duplicate entries cannot break a profile", () => {
     [{ ...note, word: "   " }],
     [{ ...note, word: "단어" }],
     [{ ...note, exampleEn: "" }],
+    [{ ...note, rating: "again" }],
     [{ ...note, translationKo: "\u0000" }],
     [{ ...note, exampleEn: "x".repeat(401) }],
     Array.from({ length: 800 }, (_, i) => ({ ...note, word: "term" + i })),

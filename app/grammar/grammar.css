@@ -73,3 +73,21 @@
 .grammar .question label {
   margin-top: 0;
 }
+.grammar .related-grammar {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--mint);
+  overflow-wrap: anywhere;
+}
+.grammar .related-grammar h3 {
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 700;
+}
+.grammar .related-grammar a {
+  width: fit-content;
+  min-height: 44px;
+  margin-bottom: -8px;
+  color: var(--accent);
+}

@@ -5,7 +5,7 @@ import { useApp } from "@/components/context";
 import { Practice } from "@/components/practice";
 import { Selectable } from "@/components/selectable";
 import { studyExamples } from "@/lib/expressions";
-import { inPassage, passageWords } from "@/lib/reading";
+import { inPassage, passageWords, readingTargets, targetRanges } from "@/lib/reading";
 import { readingLines } from "@/lib/text-selection";
 import "./reading.css";
 
@@ -13,7 +13,9 @@ export default function Reading() {
   const { studyWords, account } = useApp();
   return (
     <Practice subject="reading">
-      {({ group, passageIndex, passage, passageKo, parts }, graded) => {
+      {(items, graded) => {
+        const { group, passageIndex, passage, passageKo, parts } = items[0];
+        const targets = readingTargets(items);
         const vocabulary = graded
           ? passageWords(studyWords, group, passage).flatMap((w) => {
               const matches = studyExamples(w, account.library.book).filter(
@@ -34,7 +36,7 @@ export default function Reading() {
             <p className="passage" lang="en">
               {readingLines(group, passage, passageKo, passageIndex).map((line, i) => (
                 <Fragment key={i}>
-                  <Selectable text={line.text}
+                  <Selectable text={line.text} underline={targetRanges(line.text, targets)}
                     translation={!graded && line.text.includes("___") ? null : line.translation} />
                   {line.space}
                 </Fragment>
