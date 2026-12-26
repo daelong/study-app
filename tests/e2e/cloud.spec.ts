@@ -173,6 +173,12 @@ test("only the authenticated course endpoint serves the source JSON and re-login
   await button(page, "이어하기").click();
   await button(page, "이전").click();
   await expect(button(page, "즐겨찾기 해제")).toBeVisible();
+  await button(page, "애매함").click();
+  await expect(page.locator(".word")).toHaveText(second.word);
+  await page.reload();
+  await button(page, "이전").click();
+  await expect(button(page, "애매함")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "1");
 });
 test("reject unauthorized access and foreign origin, handle canceled OAuth", async ({
   page,

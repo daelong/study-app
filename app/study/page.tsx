@@ -141,7 +141,25 @@ function Card({ session }: { session: Session }) {
   const touch = useRef<{ x: number; y: number } | null>(null);
   const face = useRef<HTMLHeadingElement>(null);
   const evaluate = async (r: Rating) => {
-    if (busy || previous) return;
+    if (busy) return;
+    if (previous) {
+      if (previous.rating !== r) {
+        // Keep the original timestamp and replay later reviews in order.
+        const corrected = { ...previous, rating: r };
+        const latest = events.findLast((event) => event.wordId === id);
+        const profile = latest === previous
+          ? ratedProfile(app, corrected, session)
+          : app.profile;
+        const saved = await save({
+          kind: "replace",
+          profile,
+          events: events.map((event) => event === previous ? corrected : event),
+        });
+        if (!saved) return;
+      }
+      move(1);
+      return;
+    }
     const result = rate(s, r);
     if (!result) {
       if (s.studyDate !== studyDate())
@@ -260,7 +278,7 @@ function Card({ session }: { session: Session }) {
           <p className="rated" role="status">
             {previous.rating === "again"
               ? "이전에 ‘다시’로 평가했어요"
-              : "‘" + ratingLabels[previous.rating] + "’을 눌러 계속하기"}
+              : "평가를 바꾸거나 같은 버튼을 눌러 계속하세요"}
           </p>
         )}
         <div className="ratings" role="group" aria-label="학습 조작">
@@ -284,10 +302,10 @@ function Card({ session }: { session: Session }) {
             ratings.map(([r, Icon]) => (
               <button
                 key={r}
-                disabled={busy || (!!previous && previous.rating !== r)}
+                disabled={busy}
                 aria-pressed={previous ? previous.rating === r : undefined}
                 className={r}
-                onClick={() => (previous ? move(1) : evaluate(r))}
+                onClick={() => evaluate(r)}
               >
                 <Icon size={19} />
                 {ratingLabels[r]}

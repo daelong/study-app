@@ -395,13 +395,23 @@ test("ten sample cards: show translations, swipe, navigate, resume and practise 
   await button(page, "이전").click();
   await expect(word).toHaveText(demo.words[1].word);
   await expect(button(page, "애매함")).toHaveAttribute("aria-pressed", "true");
-  await expect(button(page, "암기함")).toBeDisabled();
+  await expect(button(page, "암기함")).toBeEnabled();
   await button(page, "이전").tap();
   await expect(word).toHaveText(demo.words[0].word);
   await expect(button(page, "이전")).toBeDisabled();
   await expect(button(page, "암기함")).toHaveAttribute("aria-pressed", "true");
-  await button(page, "암기함").tap();
   await button(page, "애매함").tap();
+  await expect(word).toHaveText(demo.words[1].word);
+  await button(page, "암기함").tap();
+  await expect(word).toHaveText(demo.words[2].word);
+  await page.reload();
+  await expect(word).toHaveText(demo.words[2].word);
+  await button(page, "이전").tap();
+  await expect(button(page, "암기함")).toHaveAttribute("aria-pressed", "true");
+  await button(page, "이전").tap();
+  await expect(button(page, "애매함")).toHaveAttribute("aria-pressed", "true");
+  await button(page, "애매함").tap();
+  await button(page, "암기함").tap();
   await expect(page.getByRole("progressbar")).toHaveAttribute(
     "aria-valuenow",
     "2",
@@ -419,9 +429,9 @@ test("ten sample cards: show translations, swipe, navigate, resume and practise 
   ).toHaveCount(0);
   await expect(page.locator(".finish .good strong")).toHaveText("8");
   await button(page, "애매한 단어 2개 복습").click();
-  await expect(word).toHaveText(demo.words[1].word);
+  await expect(word).toHaveText(demo.words[0].word);
   await page.reload();
-  await expect(page.locator(".translation")).toHaveText(demo.words[1].translationKo!);
+  await expect(page.locator(".translation")).toHaveText(demo.words[0].translationKo!);
   await button(page, "암기함").tap();
   await expect(word).toHaveText(demo.words[3].word);
   await button(page, "애매함").tap();
