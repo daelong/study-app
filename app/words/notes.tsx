@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   BookPlus,
   Check,
@@ -19,6 +19,7 @@ import { ratingLabels } from "@/lib/schema";
 import {
   exampleRequest,
   reviewedExample,
+  suggestedMeaning,
   type ReviewedExample,
   noteLimits,
   termPattern,
@@ -233,27 +234,44 @@ export function NoteEditor({
   );
   const [word, setWord] = useState(original?.word ?? initialWord);
   const [fields, setFields] = useState<Partial<Details>>(
-    original ?? initialFields ?? {},
+    () => {
+      const draft = { ...(original ?? initialFields) };
+      if (!draft.meaningKo?.trim()) delete draft.meaningKo;
+      return draft;
+    },
   );
   const [index, setIndex] = useState(0);
   const [error, setError] = useState("");
   const [generating, setGenerating] = useState(false);
+  const [lookingUp, setLookingUp] = useState(false);
+  const [typingWord, setTypingWord] = useState(false);
+  const [autoMeaning, setAutoMeaning] = useState(() => {
+    try {
+      return !!user && sessionStorage.getItem(`autoMeaning:${user.id}`) === "on";
+    } catch {
+      return false;
+    }
+  });
+  const attempted = useRef("");
+  const [aiMeaning, setAiMeaning] = useState("");
   const [generated, setGenerated] = useState<ReviewedExample | null>(null);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
   const suggestions = useMemo(() => suggest(word), [suggest, word]);
   const suggestion = suggestions[index];
-  const { meaningKo, exampleEn, translationKo } = {
+  const { exampleEn, translationKo } = {
     ...blank,
     ...suggestion,
     ...fields,
   };
+  const meaningKo = fields.meaningKo ??
+    (suggestion?.meaningKo || suggestions.find((item) => item.meaningKo)?.meaningKo || "");
   const input = exampleRequest.safeParse({ word, meaningKo });
   const invalid = word.trim() && !input.success;
   const duplicate = notes.some(
     (n) => n.word !== original?.word && wordKey(n.word) === wordKey(word),
   );
-  const locked = busy || generating;
+  const locked = busy || generating || lookingUp;
   const review =
     generated &&
     generated.meaningKo === meaningKo &&
@@ -262,21 +280,45 @@ export function NoteEditor({
       ? generated.review
       : null;
 
-  async function generate() {
+  const needsMeaning = !!user && input.success && !duplicate && !meaningKo.trim();
+  const autoLookup = useEffectEvent(() => {
+    if (needsMeaning && !locked && attempted.current !== wordKey(word))
+      void generate(true);
+  });
+  useEffect(() => {
+    if (!autoMeaning || !needsMeaning || typingWord || locked) return;
+    const timer = setTimeout(autoLookup, 250);
+    return () => clearTimeout(timer);
+  }, [autoMeaning, needsMeaning, typingWord, locked, word]);
+
+  async function generate(meaningOnly = false) {
     if (!user || !input.success || locked || request.current) return;
     const controller = new AbortController();
     request.current = controller;
-    setGenerating(true);
+    if (meaningOnly) {
+      attempted.current = wordKey(word);
+      setLookingUp(true);
+    } else setGenerating(true);
     setError("");
     try {
       const response = await fetch("/api/examples", {
         method: "POST",
         headers: mutationHeaders,
         signal: controller.signal,
-        body: JSON.stringify({ ...input.data, owner: user.id }),
+        body: JSON.stringify(meaningOnly
+          ? { action: "meaning", owner: user.id, word: input.data.word, exampleEn }
+          : { ...input.data, owner: user.id }),
       });
       const data = await response.json();
       if (!response.ok) {
+        if (meaningOnly && response.status !== 401) {
+          setError(
+            ["daily_limit", "not_configured", "quota_unavailable"].includes(data.error)
+              ? messages[data.error]
+              : "뜻을 찾지 못했어요. 직접 입력하거나 다시 시도해 주세요.",
+          );
+          return;
+        }
         setError(
           response.status === 401
             ? "다시 로그인한 뒤 시도해 주세요."
@@ -285,6 +327,13 @@ export function NoteEditor({
         );
         return;
       }
+      if (meaningOnly) {
+        const { meaningKo } = suggestedMeaning.parse(data);
+        setFields((previous) => ({ ...previous, meaningKo }));
+        setAiMeaning(meaningKo);
+        return;
+      }
+      setAiMeaning("");
       const result = reviewedExample.parse(data);
       setFields({
         meaningKo: result.meaningKo,
@@ -294,15 +343,19 @@ export function NoteEditor({
       setGenerated(result);
     } catch {
       if (!controller.signal.aborted)
-        setError("생성 요청을 완료하지 못했어요. 연결을 확인해 주세요.");
+        setError("AI 요청을 완료하지 못했어요. 연결을 확인해 주세요.");
     } finally {
       request.current = null;
       setGenerating(false);
+      setLookingUp(false);
     }
   }
 
   async function save(remove = false) {
     if (locked) return;
+    // A tap on Save can blur the word input before the lookup timer fires.
+    if (!remove && autoMeaning && needsMeaning && attempted.current !== wordKey(word))
+      return generate(true);
     const current = notes.find((n) => n.word === original?.word);
     if (original && JSON.stringify(current) !== JSON.stringify(original)) {
       setError(
@@ -383,10 +436,19 @@ export function NoteEditor({
             disabled={locked}
             value={word}
             placeholder="예) take a break"
+            onFocus={() => setTypingWord(true)}
+            onBlur={() => setTypingWord(false)}
             onChange={(e) => {
               const next = e.target.value;
               if (wordKey(word) !== wordKey(next)) {
                 setIndex(0);
+                attempted.current = "";
+                if (aiMeaning) {
+                  const nextFields = { ...fields };
+                  delete nextFields.meaningKo;
+                  setFields(nextFields);
+                  setAiMeaning("");
+                }
                 if (
                   generated ||
                   (initialFields && !original && word === initialWord)
@@ -406,11 +468,47 @@ export function NoteEditor({
             disabled={locked}
             value={meaningKo}
             placeholder="원하는 뜻이 있다면 적어 주세요"
-            onChange={(e) =>
-              setFields({ ...fields, meaningKo: e.target.value })
-            }
+            onChange={(e) => {
+              attempted.current = wordKey(word);
+              setAiMeaning("");
+              setFields({ ...fields, meaningKo: e.target.value });
+            }}
           />
         </label>
+        {user && (needsMeaning || autoMeaning || aiMeaning) && (
+          <div className="meaning-options">
+            <div className="row">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={autoMeaning}
+                  disabled={locked}
+                  onChange={(event) => {
+                    const enabled = event.target.checked;
+                    attempted.current = "";
+                    setAutoMeaning(enabled);
+                    try {
+                      sessionStorage.setItem(`autoMeaning:${user.id}`, enabled ? "on" : "off");
+                    } catch {
+                      // Storage may be disabled. Keep the setting for this editor.
+                    }
+                  }}
+                />
+                AI 뜻 자동 채우기
+              </label>
+              {needsMeaning && (
+                <button type="button" className="textbtn" disabled={locked}
+                  onClick={() => generate(true)}>
+                  {lookingUp ? "찾는 중…" : "뜻 찾기"}
+                </button>
+              )}
+            </div>
+            <p className="muted text-sm" aria-live="polite">
+              {aiMeaning ? "AI가 채운 뜻을 저장 전에 확인해 주세요." :
+                "뜻 찾기는 단어와 영어 예문을 Ollama Cloud로 보내고 1회분을 사용해요. 자동 채우기를 켜면 이 탭에서 빈 뜻을 찾아요."}
+            </p>
+          </div>
+        )}
         {suggestion && (
           <div className="row suggestion">
             <span>
@@ -478,7 +576,7 @@ export function NoteEditor({
               type="button"
               className="generate-example"
               disabled={!input.success || duplicate || locked}
-              onClick={generate}
+              onClick={() => generate()}
             >
               <Sparkles size={17} />
               {generating

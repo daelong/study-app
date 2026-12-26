@@ -32,6 +32,12 @@ export const generatedExample = z.strictObject({
     .refine((s) => !/[가-힣]/.test(s)),
   translationKo: field(noteLimits.sentence).regex(/[가-힣]/),
 });
+export const meaningRequest = z.strictObject({
+  action: z.literal("meaning"),
+  word: exampleRequest.shape.word,
+  exampleEn: field(noteLimits.sentence),
+});
+export const suggestedMeaning = generatedExample.pick({ meaningKo: true });
 export const translationRequest = z.strictObject({
   action: z.literal("translate"),
   text: field(noteLimits.sentence).regex(/[a-z]/i),

@@ -386,3 +386,23 @@ test("a translation sends just the selected text for one authenticated, quota-li
   expect(await invalid.json()).toEqual({ error: "invalid_example" });
   expect(cloud).toHaveBeenCalledTimes(2);
 });
+
+test("a missing gloss uses one quota slot and only the word and English context", async () => {
+  setup();
+  const word = "demonstration";
+  const exampleEn = "The health center has opened its demonstration kitchen to neighborhood groups.";
+  const request = (context = exampleEn) =>
+    send({ action: "meaning", word, exampleEn: context, meaningKo: undefined });
+  expect((await request("a".repeat(401))).status).toBe(400);
+  expect(rpc).not.toHaveBeenCalled();
+  replyWith({ meaningKo: "시범" });
+  expect(await (await request()).json()).toEqual({ meaningKo: "시범" });
+  expect(modelInput(0)).toEqual({ word, exampleEn });
+  expect(rpc).toHaveBeenCalledTimes(1);
+  expect(cloud).toHaveBeenCalledTimes(1);
+  rpc.mockResolvedValueOnce({ data: false });
+  expect((await request()).status).toBe(429);
+  expect(cloud).toHaveBeenCalledTimes(1);
+  replyWith({ meaningKo: "English only" });
+  expect((await request("")).status).toBe(502);
+});

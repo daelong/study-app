@@ -253,3 +253,7 @@ python scripts/check_release.py
 | `lib/cloud.ts`, `lib/cloud-cache.ts`, `lib/cloud-schema.ts`, `supabase/` | 증분 동기화, 캐시, 데이터 검증, SQL 및 접근 정책 |
 | `lib/db.ts`, `lib/demo.ts`, `lib/demo.json` | IndexedDB 트랜잭션, 독립 체험 자료 |
 | `scripts/`, `tests/` | 로컬 변환, 배포 전 검사, 단위 및 E2E 테스트 |
+
+### 모르는 단어의 빈 뜻 채우기
+
+등록·수정 창에서 학습 자료에 뜻이 없으면 로그인 후 **뜻 찾기**를 누르세요. **AI 뜻 자동 채우기**를 켜면 현재 탭에서 같은 계정으로 등록·수정 창을 열거나 단어 입력을 마칠 때 빈 뜻을 조회합니다. 단어와 영어 예문만 Ollama Cloud에 보내며 예문 생성과 공유하는 하루 한도에서 1회를 사용합니다. 기존 예문과 해석은 유지됩니다. 뜻을 확인하고 저장을 눌러야 단어장에 반영됩니다.

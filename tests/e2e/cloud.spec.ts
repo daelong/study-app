@@ -1214,3 +1214,43 @@ test("AI translation only sends the selected phrase on request and seeds a priva
   await expect(editor).toHaveCount(0);
   expect(calls).toBe(1);
 });
+
+test("automatic meanings preserve the original example and allow manual corrections", async ({ page }) => {
+  const owner = randomUUID();
+  const word = "demonstration";
+  const exampleEn = "The health center has opened its demonstration kitchen to neighborhood groups.";
+  const translationKo = "보건소가 조리 시범실을 동네 모임에 개방했습니다.";
+  const calls: unknown[] = [];
+  await page.route("**/api/examples", (route) => {
+    calls.push(route.request().postDataJSON());
+    return route.fulfill({ json: { meaningKo: "시범" } });
+  });
+  await page.goto("/");
+  await login(page, owner);
+  await nav(page, "단어장");
+  await page.getByRole("searchbox").fill(word);
+  await button(page, "모르는 단어로 등록").click();
+  const dialog = page.getByRole("dialog");
+  const gloss = dialog.getByLabel("뜻 선택");
+  const english = dialog.getByLabel("영어 예문 선택");
+  const korean = dialog.getByLabel("한국어 해석 선택");
+  await english.fill(exampleEn);
+  await korean.fill(translationKo);
+  expect(calls).toHaveLength(0);
+  await dialog.getByLabel("AI 뜻 자동 채우기").check();
+  await expect(gloss).toHaveValue("시범");
+  expect(calls).toEqual([{ owner, word, action: "meaning", exampleEn }]);
+  await expect(english).toHaveValue(exampleEn);
+  await expect(korean).toHaveValue(translationKo);
+  await gloss.fill("시범, 시연");
+  await button(page, "저장").click();
+  await expect(page.locator(".note-card")).toContainText("시범, 시연");
+  expect(calls).toHaveLength(1);
+
+  await button(page, "단어 등록").click();
+  await expect(dialog.getByLabel("AI 뜻 자동 채우기")).toBeChecked();
+  await dialog.getByLabel("영어 단어 또는 표현").fill("demonstrations");
+  await button(page, "저장").click();
+  await expect(gloss).toHaveValue("시범");
+  expect(calls).toHaveLength(2);
+});
